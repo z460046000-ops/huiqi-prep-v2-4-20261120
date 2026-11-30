@@ -1992,8 +1992,8 @@
       return true;
     }
     if (action === 'pick-suggest') {
-      // 对话里显示用户说的话，按关键词查政策。
-      Object.assign(pick, { work: target.dataset.work, query: target.dataset.text, results: searchPolicies(target.dataset.query || target.dataset.text), policyId: '' });
+      // 记下用户要做的事，接着问是哪项政策。
+      Object.assign(pick, { work: target.dataset.work, intent: target.dataset.text, query: '', results: null, policyId: '' });
       window.PolicyUI.refresh();
       focusLater('#pick-message');
       return true;
@@ -2305,17 +2305,19 @@
 
   /* ---------- V2.3 入口 2「准备申报材料」、入口 3「核对并提交」：先问政策，再问企业 ---------- */
   // 政策模糊查询在本产品的政策要素库里做：文号或原文链接精确匹配 → 名称 → 简称、关键词和摘要，取前 3 条。
-  const pick = { work: '', query: '', results: null, policyId: '' };
+  const pick = { work: '', query: '', results: null, policyId: '', intent: '' };
   const POLICY_STATUS = { open: '正在申报', notice: '政策方向', closed: '已截止' };
   const PICK_GREETING = {
     assembly: '已经定好要报哪项政策？告诉我政策名称，写好的材料我按政策要求帮您预审，只有零散资料的我帮您整理成初稿。',
     guidance: '材料已经备好？告诉我申报哪项政策，我按政策清单帮您核对一遍，再告诉您去哪里提交、截止到什么时候。',
   };
-  /* 输入框上方的建议：按入口的用户故事写（PRD 8.1.1），点了直接按后面的政策查。text 是用户说的话，query 是拿去查政策的关键词。 */
+  /* 输入框上方的建议：按入口的用户故事写（PRD 8.1.1），只说功能、不写具体政策。
+     点了先记下用户要做的事，再问是哪项政策；选好政策后照常往下走。 */
   const PICK_SUGGESTS = {
-    assembly: [{ text: '帮我预审写好的申报书：余姚研发攻关项目', query: '余姚研发攻关' }, { text: '把零散资料整理成初稿：揭榜挂帅', query: '揭榜挂帅' }],
-    guidance: [{ text: '材料备好了，帮我核对：余姚研发攻关项目', query: '余姚研发攻关' }, { text: '揭榜挂帅去哪里提交、截止到什么时候', query: '揭榜挂帅' }],
+    assembly: ['帮我预审写好的申报材料', '把零散资料整理成初稿'],
+    guidance: ['材料准备好了，帮我检查', '去哪里提交'],
   };
+  const PICK_INTENT_REPLY = '好的。先告诉我是哪项政策，输入政策名称、关键词、文号或原文链接都可以。';
   function searchPolicies(query) {
     const q = query.trim().toLowerCase().replace(/\s+/g, '');
     if (!q) return [];
@@ -2354,9 +2356,10 @@
     return assistantBubble(`好的。${note}这项政策给哪家企业申报？`, why || form ? `<div class="intake-card policy-company-note">${why}${form}</div>` : '', work);
   }
   function policyFirstMarkup(work) {
-    if (pick.work !== work) Object.assign(pick, { work, query: '', results: null, policyId: '' });
+    if (pick.work !== work) Object.assign(pick, { work, query: '', results: null, policyId: '', intent: '' });
     const policy = pick.policyId && publicPolicies().find(item => item.id === pick.policyId);
     return assistantBubble(PICK_GREETING[work], '', work)
+      + (pick.intent ? userBubble(pick.intent) + assistantBubble(PICK_INTENT_REPLY, '', work) : '')
       + (pick.results === null ? '' : userBubble(pick.query) + pickResultsMarkup(work))
       + (policy ? userBubble(policy.title) + companyAsk(work, policy) : '');
   }
@@ -2365,11 +2368,11 @@
     const choosingCompany = Boolean(pick.policyId && pick.work === work);
     const chips = choosingCompany
       ? ''
-      : (PICK_SUGGESTS[work] || []).map(item => `<button type="button" data-action="pick-suggest" data-work="${esc(work)}" data-text="${esc(item.text)}" data-query="${esc(item.query)}">${esc(item.text)}</button>`).join('');
+      : pick.intent || pick.results ? '' : (PICK_SUGGESTS[work] || []).map(text => `<button type="button" data-action="pick-suggest" data-work="${esc(work)}" data-text="${esc(text)}">${esc(text)}</button>`).join('');
     const placeholder = choosingCompany ? '输入企业全称' : pick.results ? '换个关键词再查，或输入政策名称、文号、原文链接' : '输入政策名称、关键词、文号或原文链接';
     return `<div class="chat-composer pick-composer"><div class="chat-suggestions">${chips}</div><form id="pick-composer-form" data-work="${esc(work)}" data-mode="${choosingCompany ? 'company' : 'policy'}"><label class="sr-only" for="pick-message">${choosingCompany ? '企业名称' : '政策名称'}</label><textarea id="pick-message" name="message" rows="1" maxlength="300" placeholder="${esc(placeholder)}"></textarea><button type="submit" class="icon-button chat-send" aria-label="发送">${icon('arrow')}</button></form></div>`;
   }
-  function resetPick() { Object.assign(pick, { work: '', query: '', results: null, policyId: '' }); }
+  function resetPick() { Object.assign(pick, { work: '', query: '', results: null, policyId: '', intent: '' }); }
   function focusLater(selector) { requestAnimationFrame(() => { const el = document.querySelector(selector); el?.focus?.({ preventScroll: true }); }); }
 
   // 选好政策、拿到企业后才建任务；同一企业同一政策已有任务就接着做。
