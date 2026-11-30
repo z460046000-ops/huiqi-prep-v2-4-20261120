@@ -9,11 +9,11 @@
   const blockedMessages = new Map();
   const experts = {
     profile: { ...window.PolicyPersonas.get('profile'), subject: '企业档案', icon: 'building', prompts: ['企业档案还缺什么？', '哪些资料已经提供？'], placeholder: '补充企业情况，或问问档案还缺什么……' },
-    match: { ...window.PolicyPersonas.get('match'), subject: '政策匹配', icon: 'search', prompts: ['为什么匹配这个政策？', '申报条件是什么？'], placeholder: '问问匹配原因、政策条件或适用范围……' },
+    match: { ...window.PolicyPersonas.get('match'), subject: '政策匹配', icon: 'search', prompts: ['为什么是这个匹配度', '还差哪些条件', '截止时间和补贴金额'], placeholder: '问问匹配原因、政策条件或适用范围……' },
     interpret: { ...window.PolicyPersonas.get('interpret'), subject: '条件解读', icon: 'book', prompts: ['申报条件怎么看？', '需要准备哪些材料？'], placeholder: '问问政策条款、适用范围或材料要求……' },
     diagnosis: { ...window.PolicyPersonas.get('diagnosis'), subject: '差距诊断', icon: 'check', prompts: ['还差哪些材料？', '应该先补什么？'], placeholder: '问问当前缺口，或需要补充哪些证明……' },
-    assembly: { ...window.PolicyPersonas.get('assembly'), subject: '材料组稿', icon: 'file', prompts: ['申报书怎么写？', '还缺哪些材料？', '材料怎么润色？'], placeholder: '问问缺什么材料，或者该怎么写……' },
-    guidance: { ...window.PolicyPersonas.get('guidance'), subject: '办理指引', icon: 'route', prompts: ['材料齐了吗？', '去哪里提交？', '截止时间是什么时候？'], placeholder: '问问材料是否齐全、去哪里提交或截止时间……' },
+    assembly: { ...window.PolicyPersonas.get('assembly'), subject: '材料组稿', icon: 'file', prompts: ['还缺哪些材料', '申报书要写什么', '帮我润色申报书'], placeholder: '问问缺什么材料，或者该怎么写……' },
+    guidance: { ...window.PolicyPersonas.get('guidance'), subject: '办理指引', icon: 'route', prompts: ['材料准备好了，帮我检查', '去哪里提交', '截止到什么时候'], placeholder: '问问材料是否齐全、去哪里提交或截止时间……' },
     review: { ...window.PolicyPersonas.get('review'), subject: '人工确认', icon: 'book', prompts: ['这个版本还要核对什么？', '有哪些历史版本？'], placeholder: '问问当前版本、引用来源或待核对内容……' },
     general: { ...window.PolicyPersonas.get('general'), subject: '项目沟通', icon: 'book', prompts: ['当前项目进展如何？', '接下来先处理什么？'], placeholder: '问问项目进度、资料缺口或材料版本……' },
   };
@@ -65,7 +65,7 @@
     const workId = validWork(requestedWork);
     if (message && checkScope) {
       const reply = scopeReply(workId, message);
-      const policyQuestion = hasPolicy(task) && ['guidance', 'assembly'].includes(workId) && (/截止|什么时候|期限|来得及|还剩|齐|缺|还差|哪些材料|要什么材料/.test(message) || workId === 'guidance' && /去哪|在哪|怎么提交|如何提交|渠道|网址|邮箱|系统|怎么办理/.test(message));
+      const policyQuestion = hasPolicy(task) && ['guidance', 'assembly'].includes(workId) && (/截止|什么时候|期限|来得及|还剩|齐|缺|还差|哪些材料|要什么材料|检查|核对/.test(message) || workId === 'guidance' && /去哪|在哪|怎么提交|如何提交|渠道|网址|邮箱|系统|怎么办理/.test(message));
       if (reply && !(policyQuestion && reply.startsWith('抱歉，这个问题我回答不了。'))) return reply;
     }
     const policy = policyFor(task);
@@ -93,7 +93,7 @@
         } else lines.push(`请按政策原文写明的渠道办理：${sourceUrl}`);
         return [...lines, '提交要您本人完成，平台不代为提交。'].join('\n');
       }
-      if (/齐|缺|还差|哪些材料|要什么材料/.test(message)) {
+      if (/齐|缺|还差|哪些材料|要什么材料|检查|核对/.test(message)) {
         const ready = required.filter(item => item.status === 'ready'), missing = required.filter(item => item.status !== 'ready');
         const optional = materials.filter(item => item.required === false);
         const lines = [`必需材料 ${required.length} 项，已准备 ${ready.length} 项。${missing.length ? '' : '必需材料都齐了。'}`];
@@ -117,6 +117,29 @@
     if (workId === 'interpret' || workId === 'match' && task.interpretPolicyId) {
       const picked = window.PolicyData.policies.find(item => item.id === (task.interpretPolicyId || (workId === 'interpret' && task.steps.match ? task.policyId : '')));
       if (!picked) return '先选一项政策，我就能按它回答。';
+      const pub = window.PolicyPublicPolicies?.find(item => item.id === picked.id);
+      const scored = pub && window.PolicyMatch.policyScore?.(task, pub);
+      // 匹配度原因、还差什么：按诊断四块的口径回答（PRD 8.1.5），不估算获批概率。
+      if (scored && /为什么.{0,6}匹配度|匹配度.{0,6}(为什么|怎么来|怎么算)|还差|差哪些|差什么|差距/.test(message)) {
+        const rows = scored.rows.filter(row => row.key !== 'materials' && (row.kind === '量化条件' || row.status === 'tbc'));
+        const pick = status => rows.filter(row => row.status === status);
+        const met = pick('ready'), gap = pick('missing'), todo = pick('unknown'), tbc = pick('tbc');
+        const line = (title, list, fmt) => list.length ? `${title}：${list.map(fmt).join('；')}` : '';
+        const head = /还差|差哪些|差什么|差距/.test(message)
+          ? (gap.length || todo.length ? `「${picked.title}」还差这些条件：` : `「${picked.title}」能判断的条件都已满足。`)
+          : `「${picked.title}」匹配度是${scored.level}，满足 ${met.length}/${rows.length} 条。`;
+        return [head,
+          /还差|差哪些|差什么|差距/.test(message) ? '' : line('已满足', met, row => `${row.label}（${row.current}）`),
+          line('未达到', gap, row => `${row.label}：要求 ${row.required}，现在 ${row.current}`),
+          line('待补充', todo, row => `${row.label}${row.isRequired ? '（必备）' : ''}`),
+          line('申报前请确认', tbc, row => row.label),
+          gap.length || todo.length ? '补充或修改企业信息后，匹配度会重新计算。' : ''].filter(Boolean).join('\n');
+      }
+      // 截止时间和补贴金额可以一起问。
+      if (pub && /金额|补贴|多少钱|资助|奖励/.test(message)) {
+        const money = pub.subsidy ? `${pub.subsidy.prefix || ''}${pub.subsidy.value}${pub.subsidy.unit}元` : '原文没有写明金额，以原文为准';
+        return [`${picked.title}`, `扶持金额：${money}`, /截止|时间|什么时候|期限/.test(message) ? `申报时间：${picked.deadline}` : ''].filter(Boolean).join('\n');
+      }
       if (/匹配度|匹配得|通过率|成功率|概率|几率|能过|获批/.test(message)) return window.PolicyMatch.scoreText(task, window.PolicyPublicPolicies?.find(item => item.id === picked.id));
       if (/材料|资料|准备|证明/.test(message)) return `${picked.title}\n所需材料：${picked.materials.join('、')}\n材料要和企业实际情况逐项对应。`;
       if (/时间|截止|什么时候|期限|还来得及/.test(message)) return `${picked.title}\n申报时间：${picked.deadline}\n具体批次以原文为准。`;
