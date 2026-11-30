@@ -359,7 +359,7 @@
         noTemplate: true,
         checklist: [
           { id: 'online-form', label: '线上申报材料', note: '登录郑州市科技业务管理系统，按申报指南在线填报' },
-          { id: 'unit-review', label: '单位管理员审核', kind: 'condition', note: '申报人提交后由单位管理员审核，再推送属地管理部门' },
+          // “单位管理员审核”是提交流程，不是申报条件，已在 submit.steps 第 3、4 步（2026-11-30）。
           { id: 'not-funded', label: '项目未获得过国家、省、市级科技项目立项', kind: 'condition', note: '' },
           { id: 'credit-ok', label: '企业信用状况良好', kind: 'condition', note: '无逾期未验收的市级科技计划项目、无失信联合惩戒记录' },
           { id: 'project-open', label: '项目尚未完成，实施期限不超过2年', kind: 'condition', note: '' },
