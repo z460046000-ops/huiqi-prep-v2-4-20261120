@@ -666,7 +666,7 @@
   function scoreText(task, policy) {
     const result = policy && policyScore(task, policy);
     if (!result) return '告诉我企业名称，我才能判断匹配度。';
-    return `本产品不估算获批概率。按现在的信息，「${policy.title}」的匹配度是${result.level}${result.missingRequired ? '，有必备条件未达到' : ''}${result.pending ? `，还有 ${result.pending} 项待补充，补充后更准` : ''}${task.policyId === policy.id ? `；材料准备度 ${result.ready}/${result.total}` : ''}。${(ongoing(policy) ? { notice: '这项政策按纳税期常态办理，不是集中申报。' } : { open: '', notice: '这项政策暂未开放申报，开放后再来申报。', closed: '这项政策已截止，本期无法申报。' })[statusOf(policy)] || ''}最终以主管部门审核为准。`;
+    return `本产品不估算获批概率。按现在的信息，「${policy.title}」的匹配度是${result.level}${result.missingRequired ? '，有必备条件未达到' : ''}${result.pending ? `，还有 ${result.pending} 项待补充，补充后更准` : ''}${task.policyId === policy.id ? `；材料准备度 ${result.ready}/${result.total}` : ''}。${(ongoing(policy) ? { notice: '这项政策按纳税期常态办理，不是集中申报。' } : { open: '', notice: '这是政策方向，暂无统一申报窗口，具体项目以后续通知为准。', closed: '这项政策已截止，本期无法申报。' })[statusOf(policy)] || ''}最终以主管部门审核为准。`;
   }
 
   function scorePanel(task, policy) {
@@ -1090,7 +1090,7 @@
   function interpretFooter(task,policy) {
     const status=statusOf(policy),chosen=task.steps.match&&task.policyId===policy.id;
     const noTemplate=hasNoTemplate(policy);
-    return `<footer class="interpret-footer"><div><span>下一步</span><strong>${status==='closed'?'本期申报已截止':status==='notice'&&!chosen?(ongoing(policy)?'按纳税期常态办理，不是集中申报，到税务机关办理':'暂未开放申报，开放后再来申报'):noTemplate?'这项政策没有申报模板，按办理指引准备':'整理本项政策的申报材料'}</strong></div>${status==='open'||chosen?`<button type="button" class="button button-primary" data-action="interpret-apply" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${noTemplate?'查看办理指引':chosen?'去准备材料':'申报这项政策'} ${icon('arrow')}</button>`:`<a class="text-button" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看政策原文 ${icon('arrow')}</a>`}</footer>`;
+    return `<footer class="interpret-footer"><div><span>下一步</span><strong>${status==='closed'?'本期申报已截止':status==='notice'&&!chosen?(ongoing(policy)?'按纳税期常态办理，不是集中申报，到税务机关办理':'政策方向，暂无统一申报窗口，具体项目以后续通知为准'):noTemplate?'这项政策没有申报模板，按办理指引准备':'整理本项政策的申报材料'}</strong></div>${status==='open'||chosen?`<button type="button" class="button button-primary" data-action="interpret-apply" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${noTemplate?'查看办理指引':chosen?'去准备材料':'申报这项政策'} ${icon('arrow')}</button>`:`<a class="text-button" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看政策原文 ${icon('arrow')}</a>`}</footer>`;
   }
   /* 对照表的“编辑”在现状格里原地改，同一时间只开一行。 */
   let interpretEditKey = '';
@@ -1174,7 +1174,7 @@
     // 满足 X/N 条：和下方诊断卡同一口径（计分条件 + 申报前请确认），地区、行业属于准入筛选不计入。
     const conds=rows.filter(row=>isScored(row)||row.status==='tbc'),metCount=conds.filter(row=>isScored(row)&&row.status==='ready').length;
     const facts=[['政策类型',esc(policy.supportType)],['适用地区',esc(policy.region)],['申报时间',confOf(policy,'applicationEnd')==='low'?officialNote(policy,'见政策原文'):esc(windowText(policy)),confTag(confOf(policy,'applicationEnd'),policy)],...(policy.subsidy?[['扶持金额',esc(`${policy.subsidy.prefix||''}${policy.subsidy.value}${policy.subsidy.unit}`),confTag(confOf(policy,'subsidy'),policy)]]:[]),['发布机构',esc(policy.agency)]];
-    return `<div class="policy-review"><section class="interpret-overview"><div class="interpret-eyebrow">01 / 了解政策</div><h3><a class="interpret-title" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(policy.title)} ${icon('arrow')}</a></h3>${sim('interpretFail') ? '' : `<p class="interpret-summary">${esc(policy.summary)}</p>`}<div class="interpret-summary-grid"><dl class="interpret-facts">${facts.map(([label,value,tag=''])=>`<div><dt>${label}</dt><dd>${value}${tag}</dd></div>`).join('')}</dl><div class="interpret-score-result"><span>匹配度</span><strong data-total-score="${result?.score??''}">${result?result.level:'—'}</strong><div>满足 <b>${metCount}</b>/${conds.length} 条</div>${suggestPause(result, policy) ? pauseTag : ''}${(t=>t?`<small>${t}</small>`:'')({ open: '', notice: ongoing(policy) ? '按纳税期常态办理，不是集中申报' : '暂未开放申报，可以提前准备', closed: '本期已截止，无法申报' }[statusOf(policy)])}</div></div></section><section class="interpret-comparison" aria-labelledby="comparison-title"><div class="interpret-section-heading"><span>02</span><div><h3 id="comparison-title">诊断与逐项对照</h3><p>匹配度怎么来的、差什么、补什么，逐项核对企业现状是否符合政策要求。</p></div></div>${diagnosisBlocks(task, policy, rows)}<div class="interpret-table-scroll" tabindex="0" role="region" aria-label="政策条件对照表"><table class="interpret-table"><thead><tr><th scope="col">对照维度</th><th scope="col">政策要求</th><th scope="col">企业现状</th></tr></thead><tbody>${rows.filter(row=>row.key!=='materials').map(row=>comparisonRow(task,policy,row)).join('')}</tbody></table></div>${rangeAskInline(task,policy)}<div id="interpret-supplement" aria-live="polite"></div>${policy.applicationTimeNote?`<p class="interpret-time-note">${esc(policy.applicationTimeNote)}</p>`:''}</section>${adviceMarkup(policy,result)}${interpretServices(task,policy,result)}${recommendationMarkup(task,policy,rows)}<p class="interpret-disclaimer">本产品仅提供信息检索、解读与申报指引，不构成申报或权益承诺，最终以政府官方平台审核为准。</p>${feedbackMarkup('interpret', policy.id)}</div>`;
+    return `<div class="policy-review"><section class="interpret-overview"><div class="interpret-eyebrow">01 / 了解政策</div><h3><a class="interpret-title" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(policy.title)} ${icon('arrow')}</a></h3>${sim('interpretFail') ? '' : `<p class="interpret-summary">${esc(policy.summary)}</p>`}<div class="interpret-summary-grid"><dl class="interpret-facts">${facts.map(([label,value,tag=''])=>`<div><dt>${label}</dt><dd>${value}${tag}</dd></div>`).join('')}</dl><div class="interpret-score-result"><span>匹配度</span><strong data-total-score="${result?.score??''}">${result?result.level:'—'}</strong><div>满足 <b>${metCount}</b>/${conds.length} 条</div>${suggestPause(result, policy) ? pauseTag : ''}${(t=>t?`<small>${t}</small>`:'')({ open: '', notice: ongoing(policy) ? '按纳税期常态办理，不是集中申报' : '政策方向，暂无统一申报窗口', closed: '本期已截止，无法申报' }[statusOf(policy)])}</div></div></section><section class="interpret-comparison" aria-labelledby="comparison-title"><div class="interpret-section-heading"><span>02</span><div><h3 id="comparison-title">诊断与逐项对照</h3><p>匹配度怎么来的、差什么、补什么，逐项核对企业现状是否符合政策要求。</p></div></div>${diagnosisBlocks(task, policy, rows)}<div class="interpret-table-scroll" tabindex="0" role="region" aria-label="政策条件对照表"><table class="interpret-table"><thead><tr><th scope="col">对照维度</th><th scope="col">政策要求</th><th scope="col">企业现状</th></tr></thead><tbody>${rows.filter(row=>row.key!=='materials').map(row=>comparisonRow(task,policy,row)).join('')}</tbody></table></div>${rangeAskInline(task,policy)}<div id="interpret-supplement" aria-live="polite"></div>${policy.applicationTimeNote?`<p class="interpret-time-note">${esc(policy.applicationTimeNote)}</p>`:''}</section>${adviceMarkup(policy,result)}${interpretServices(task,policy,result)}${recommendationMarkup(task,policy,rows)}<p class="interpret-disclaimer">本产品仅提供信息检索、解读与申报指引，不构成申报或权益承诺，最终以政府官方平台审核为准。</p>${feedbackMarkup('interpret', policy.id)}</div>`;
   }
 
   function updateInterpretDrawer(task,policy) {
@@ -1651,7 +1651,7 @@
     if (items.length && !missing.length) out.push('申报材料已备齐，可以确认版本');
     else if (items.length && missing.length <= 2 && missing.length < items.length) out.push(`只差 ${missing.length} 份材料就能准备齐：${missing.map(item => item.label).join('、')}`);
     metrics.filter(m => m.have !== null && !m.met && m.need - m.have <= Math.max(1, Math.ceil(m.need / 3))).forEach(m => out.push(`您的${m.label}还差 ${m.need - m.have} ${metricUnit(m.unit)}就达到要求`));
-    if (status === 'notice') out.splice(relax ? 1 : 0, 0, ongoing(policy) ? '按纳税期常态办理，不是集中申报' : '暂未开放申报，开放后再来申报');
+    if (status === 'notice') out.splice(relax ? 1 : 0, 0, ongoing(policy) ? '按纳税期常态办理，不是集中申报' : '政策方向，暂无统一申报窗口，具体项目以后续通知为准');
     if (!relax) {
       if (region && policy.region === region) out.push(`政策面向${region}，与企业所在地一致`);
       else if (policy.region === '全国') out.push('全国范围的政策，不限地区');
@@ -2282,7 +2282,7 @@
   /* ---------- V2.3 入口 2「准备申报材料」、入口 3「核对并提交」：先问政策，再问企业 ---------- */
   // 政策模糊查询在本产品的政策要素库里做：文号或原文链接精确匹配 → 名称 → 简称、关键词和摘要，取前 3 条。
   const pick = { work: '', query: '', results: null, policyId: '' };
-  const POLICY_STATUS = { open: '正在申报', notice: '暂未开放', closed: '已截止' };
+  const POLICY_STATUS = { open: '正在申报', notice: '政策方向', closed: '已截止' };
   const PICK_GREETING = {
     assembly: '您要申报哪项政策？输入政策名称或关键词就行，比如“住建领域创新应用场景”“重点应用场景”。',
     guidance: '材料准备好了？先告诉我申报哪项政策，我帮您核对材料是否齐全，再告诉您去哪里提交。',
@@ -2318,7 +2318,7 @@
   }
   function companyAsk(work, policy, readonly = false) {
     const status = statusOf(policy);
-    const note = status === 'closed' ? '这项政策本期已截止，可以为下一批提前准备。' : status === 'notice' ? (ongoing(policy) ? '这项政策按纳税期常态办理，不是集中申报。' : '这项政策暂未开放申报，开放后再来申报。') : '';
+    const note = status === 'closed' ? '这项政策本期已截止，可以为下一批提前准备。' : status === 'notice' ? (ongoing(policy) ? '这项政策按纳税期常态办理，不是集中申报。' : '这是政策方向，暂无统一申报窗口，具体项目以后续通知为准。') : '';
     const why = work === 'guidance' ? '<p class="policy-company-why">填了企业名称，我会核对材料里的企业信息和工商信息是否一致；不填也能核对材料和看办事指南。</p>' : '';
     const form = readonly ? '' : `<form class="company-inline-form" data-work="${esc(work)}"><input name="companyName" aria-label="企业名称" placeholder="输入企业全称" maxlength="300" autocomplete="organization"><button type="submit" class="button button-primary">确定</button>${work === 'guidance' ? '<button type="button" class="text-button" data-action="policy-company-skip">先跳过</button>' : ''}</form>`;
     if (!readonly) focusLater('.company-inline-form input');
