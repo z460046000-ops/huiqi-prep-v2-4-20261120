@@ -350,3 +350,7 @@ body::before { content:""; display:block; position:fixed; inset:0; z-index:-1; p
 /* 政策详情：对照表去掉“操作”列后三列；诊断卡每条一行 */
 .interpret-table thead th:nth-child(1){width:22%}.interpret-table thead th:nth-child(2),.interpret-table thead th:nth-child(3){width:39%}
 .diag-block li.is-required b{white-space:nowrap;padding:0 6px;font-size:11px}
+
+/* 政策详情底部：必备条件未达到时“人工咨询”和“申报这项政策”并排 */
+.interpret-footer>.interpret-footer-actions{display:flex;align-items:center;gap:14px;flex:none}
+.interpret-footer-actions .text-button{font-size:13px;white-space:nowrap}

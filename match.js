@@ -698,6 +698,8 @@
     广东久其软件有限公司: { region: '广州市', industry: '软件信息', type: '有限责任公司', compliance: '正常' },
     // 2026-11-26 正向演示（余姚研发攻关项目）：注册地余姚市，本期地区只到市，按宁波市判。
     // qualifications（已有资质）为演示设定，没有在企业地图核实。
+    // 正向案例的演示企业（11-30 起用浙江舜宇光学有限公司；高企资质是演示设定，未核实）。旧名保留，老会话还能打开。
+    '浙江舜宇光学有限公司': { region: '宁波市', industry: '先进制造', type: '有限责任公司', compliance: '正常', qualifications: ['高新技术企业'] },
     '舜宇光学科技（集团）有限公司': { region: '宁波市', industry: '先进制造', type: '有限责任公司', compliance: '正常', qualifications: ['高新技术企业'] },
   };
   /* 工商状态为注销、吊销：按“查不到企业”处理（PRD 6.3 第 2 条）。华宇信码 2026-06-29 完成注销登记。 */
@@ -1087,10 +1089,30 @@
     return serviceSection('patent', { num: '03', title, sub: '万大圣 · 专业知识产权服务', cards: serviceCards(), pages: Math.ceil(patentServices.length / serviceBatchSize) });
   }
   const hasNoTemplate = policy => policy?.application?.noTemplate === true;
-  function interpretFooter(task,policy) {
+  // 不需要准备材料（免申即享、只在线填报）：政策要素标 noMaterials，跳过申报材料，直接进办理指引。
+  const noMaterials = policy => policy?.application?.noMaterials === true;
+  const toGuidance = policy => hasNoTemplate(policy) || noMaterials(policy);
+  /* 政策详情底部“下一步”（PRD 8.1.5 下一步文案表）。先看政策状态，再按优先级挑一句：
+     已截止 → 政策方向 / 常态办理 → 已选过 → 必备条件未达到 → 还没到申报时间 → 快截止（7 天内）→ 不需要材料 → 没有模板 → 默认。 */
+  const CLOSING_DAYS = 7;
+  function footerCopy(task,policy) {
     const status=statusOf(policy),chosen=task.steps.match&&task.policyId===policy.id;
-    const noTemplate=hasNoTemplate(policy);
-    return `<footer class="interpret-footer"><div><span>下一步</span><strong>${status==='closed'?'本期申报已截止':status==='notice'&&!chosen?(ongoing(policy)?'按纳税期常态办理，不是集中申报，到税务机关办理':'政策方向，暂无统一申报窗口，具体项目以后续通知为准'):noTemplate?'这项政策没有申报模板，按办理指引准备':'整理本项政策的申报材料'}</strong></div>${status==='open'||chosen?`<button type="button" class="button button-primary" data-action="interpret-apply" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${noTemplate?'查看办理指引':chosen?'去准备材料':'申报这项政策'} ${icon('arrow')}</button>`:`<a class="text-button" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看政策原文 ${icon('arrow')}</a>`}</footer>`;
+    if(status==='closed')return {text:'本期申报已截止',link:true};
+    if(status==='notice'&&!chosen)return {text:ongoing(policy)?'按纳税期常态办理，不是集中申报，到税务机关办理':'政策方向，暂无统一申报窗口，具体项目以后续通知为准',link:true};
+    if(chosen)return {text:noMaterials(policy)?'这项政策不需要准备材料，按办理指引直接申报':'整理本项政策的申报材料',button:noMaterials(policy)?'去申报':'去准备材料'};
+    const result=policyScore(task,policy),notStarted=policy.applicationStart&&policy.applicationStart>today(),left=daysLeft(policy);
+    if(result?.missingRequired)return {text:'有必备条件未达到，建议先咨询再决定是否申报',button:'申报这项政策',consult:true};
+    if(notStarted)return {text:`${shortDate(policy.applicationStart)}开始申报，可以先准备材料`,button:noMaterials(policy)?'看办理指引':'先准备材料'};
+    if(left>=0&&left<=CLOSING_DAYS)return {text:left===0?'今天截止，尽快准备材料':`还剩 ${left} 天截止，尽快准备材料`,button:'申报这项政策'};
+    if(noMaterials(policy))return {text:'这项政策不需要准备材料，按办理指引直接申报',button:'去申报'};
+    if(hasNoTemplate(policy))return {text:'这项政策没有申报模板，按办理指引准备',button:'查看办理指引'};
+    return {text:'整理本项政策的申报材料',button:'申报这项政策'};
+  }
+  function interpretFooter(task,policy) {
+    const copy=footerCopy(task,policy);
+    const consult=copy.consult?'<button type="button" class="text-button" data-action="guidance-service">人工咨询</button>':'';
+    const action=copy.link?`<a class="text-button" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看政策原文 ${icon('arrow')}</a>`:`${consult}<button type="button" class="button button-primary" data-action="interpret-apply" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${copy.button} ${icon('arrow')}</button>`;
+    return `<footer class="interpret-footer"><div><span>下一步</span><strong>${copy.text}</strong></div>${copy.link?action:`<div class="interpret-footer-actions">${action}</div>`}</footer>`;
   }
   /* 对照表的“编辑”在现状格里原地改，同一时间只开一行。 */
   let interpretEditKey = '';
@@ -1164,7 +1186,7 @@
     const blocks = [];
     if (met.length) blocks.push(`<div class="diag-block is-met"><h4>已满足</h4><ul>${met.map(row => `<li>${esc(row.label)}：${esc(row.current)}${row.exceed ? '<em class="diag-advantage">优势项</em>' : ''}</li>`).join('')}</ul></div>`);
     const requiredGap = gap.filter(row => row.isRequired), plainGap = gap.filter(row => !row.isRequired);
-    if (gap.length) blocks.push(`<div class="diag-block is-gap"><h4>差距</h4><ul>${requiredGap.map(row => `<li class="is-required"><b>必备条件未达到</b>${esc(gapText(row))}</li>`).join('')}${plainGap.map(row => `<li>${esc(row.label)}：${esc(gapText(row))}</li>`).join('')}</ul>${requiredGap.length ? '<button type="button" class="text-button" data-action="guidance-service">人工咨询</button>' : ''}</div>`);
+    if (gap.length) blocks.push(`<div class="diag-block is-gap"><h4>差距</h4><ul>${requiredGap.map(row => `<li class="is-required"><b>必备</b>${esc(row.label)}：${esc(gapText(row))}</li>`).join('')}${plainGap.map(row => `<li>${esc(row.label)}：${esc(gapText(row))}</li>`).join('')}</ul>${requiredGap.length ? '<button type="button" class="text-button" data-action="guidance-service">人工咨询</button>' : ''}</div>`);
     if (todo.length) blocks.push(`<div class="diag-block is-todo"><h4>待补充</h4><ul>${todo.filter(row => row.isRequired).map(row => `<li class="is-required"><b>必备</b>${esc(row.label)}</li>`).join('')}${todo.filter(row => !row.isRequired).map(row => `<li>${esc(row.label)}</li>`).join('')}</ul></div>`);
     if (tbcRows.length) blocks.push(`<div class="diag-block is-confirm"><h4>申报前请确认</h4><ul>${tbcRows.map(row => `<li>${esc(row.label)}${row.current && row.current !== '按政策原文核对' ? `<small>${esc(row.current)}</small>` : ''}</li>`).join('')}</ul></div>`);
     return blocks.length ? `<div class="interpret-diagnosis">${blocks.join('')}</div>` : '';
@@ -1970,8 +1992,10 @@
       return true;
     }
     if (action === 'pick-suggest') {
-      const box = document.querySelector('#pick-message');
-      if (box) { box.value = target.dataset.text; box.form.requestSubmit(); }
+      // 对话里显示用户说的话，按关键词查政策。
+      Object.assign(pick, { work: target.dataset.work, query: target.dataset.text, results: searchPolicies(target.dataset.query || target.dataset.text), policyId: '' });
+      window.PolicyUI.refresh();
+      focusLater('#pick-message');
       return true;
     }
     if (action === 'policy-company-skip') { startFromPick(''); return true; }
@@ -2130,7 +2154,7 @@
       const picked = publicPolicies().find(item => item.id === target.dataset.policy);
       if (!picked || !S().updateTask(task.id, { ...chooseStep(task, picked), interpretPolicyId: picked.id })) { window.PolicyUI.toast('未能保存，请重试。'); return true; }
       closeDrawer();
-      window.PolicyUI.navigate('task', { task: task.id, work: hasNoTemplate(picked) ? 'guidance' : 'assembly' });
+      window.PolicyUI.navigate('task', { task: task.id, work: toGuidance(picked) ? 'guidance' : 'assembly' });
       return true;
     }
     if (action === 'portrait-edit') { portraitEditTask = task.id; swapPortrait(task); document.querySelector('#portrait-name')?.focus({ preventScroll: true }); return true; }
@@ -2198,7 +2222,7 @@
       window.PolicyUI.toast('未能选择这项政策，请重试。');
       return true;
     }
-    window.PolicyUI.navigate('task', { task: task.id, work: hasNoTemplate(policy) ? 'guidance' : 'assembly' });
+    window.PolicyUI.navigate('task', { task: task.id, work: toGuidance(policy) ? 'guidance' : 'assembly' });
     return true;
   }
 
@@ -2284,8 +2308,13 @@
   const pick = { work: '', query: '', results: null, policyId: '' };
   const POLICY_STATUS = { open: '正在申报', notice: '政策方向', closed: '已截止' };
   const PICK_GREETING = {
-    assembly: '您要申报哪项政策？输入政策名称或关键词就行，比如“住建领域创新应用场景”“重点应用场景”。',
-    guidance: '材料准备好了？先告诉我申报哪项政策，我帮您核对材料是否齐全，再告诉您去哪里提交。',
+    assembly: '已经定好要报哪项政策？告诉我政策名称，写好的材料我按政策要求帮您预审，只有零散资料的我帮您整理成初稿。',
+    guidance: '材料已经备好？告诉我申报哪项政策，我按政策清单帮您核对一遍，再告诉您去哪里提交、截止到什么时候。',
+  };
+  /* 输入框上方的建议：按入口的用户故事写（PRD 8.1.1），点了直接按后面的政策查。text 是用户说的话，query 是拿去查政策的关键词。 */
+  const PICK_SUGGESTS = {
+    assembly: [{ text: '帮我预审写好的申报书：余姚研发攻关项目', query: '余姚研发攻关' }, { text: '把零散资料整理成初稿：揭榜挂帅', query: '揭榜挂帅' }],
+    guidance: [{ text: '材料备好了，帮我核对：余姚研发攻关项目', query: '余姚研发攻关' }, { text: '揭榜挂帅去哪里提交、截止到什么时候', query: '揭榜挂帅' }],
   };
   function searchPolicies(query) {
     const q = query.trim().toLowerCase().replace(/\s+/g, '');
@@ -2336,7 +2365,7 @@
     const choosingCompany = Boolean(pick.policyId && pick.work === work);
     const chips = choosingCompany
       ? ''
-      : ['住建领域创新应用场景', '重点应用场景'].map(text => `<button type="button" data-action="pick-suggest" data-text="${esc(text)}">${esc(text)}</button>`).join('');
+      : (PICK_SUGGESTS[work] || []).map(item => `<button type="button" data-action="pick-suggest" data-work="${esc(work)}" data-text="${esc(item.text)}" data-query="${esc(item.query)}">${esc(item.text)}</button>`).join('');
     const placeholder = choosingCompany ? '输入企业全称' : pick.results ? '换个关键词再查，或输入政策名称、文号、原文链接' : '输入政策名称、关键词、文号或原文链接';
     return `<div class="chat-composer pick-composer"><div class="chat-suggestions">${chips}</div><form id="pick-composer-form" data-work="${esc(work)}" data-mode="${choosingCompany ? 'company' : 'policy'}"><label class="sr-only" for="pick-message">${choosingCompany ? '企业名称' : '政策名称'}</label><textarea id="pick-message" name="message" rows="1" maxlength="300" placeholder="${esc(placeholder)}"></textarea><button type="submit" class="icon-button chat-send" aria-label="发送">${icon('arrow')}</button></form></div>`;
   }
@@ -2349,7 +2378,7 @@
     if (!policy) return;
     const work = pick.work;
     const existing = name && S().getState().tasks.find(task => task.company.name === name && task.policyId === policy.id && task.steps.match);
-    const target = work === 'assembly' && !hasNoTemplate(policy) ? 'assembly' : 'guidance';
+    const target = work === 'assembly' && !toGuidance(policy) ? 'assembly' : 'guidance';
     if (existing) {
       resetPick();
       window.PolicyUI.toast('这家企业已经在准备这项政策，接着上次的继续。');
@@ -2604,6 +2633,6 @@
       }),
     };
   }
-  window.PolicyRulesDebug = Object.freeze({ matchDebug, WEIGHTS, bureauOf, gateOf, judgeDemand });
+  window.PolicyRulesDebug = Object.freeze({ matchDebug, WEIGHTS, bureauOf, gateOf, judgeDemand, footerCopy });
   window.PolicyMatch = Object.freeze({ statusOf, daysLeft, windowText, confOf, pickTranscript, policyCheckLead, guideSteps, userBubble, expiredNotice, pickComposer, prepOpen, policyFirstMarkup, policyCheckMarkup, policyCheckNote, guidanceCheckMarkup, resetPick, stepInfo, apiProfile, portraitRows, PORTRAIT_LABELS, companyNotFound, resetGuest, noTemplateNotice, quickIntakeMarkup, assemblyPicker, refreshMaterialReview, forgetUpload, closeDrawer, handleClick, intakeActive, intakeMarkup, matchChatMarkup, matchPending, openCount, composerAttach, questions, understanding, beginPortrait, portraitLoading, portraitEditing, portraitEditor, scoreText, scoreLine, openMaterialReview, reviewMaterial, materialAdvice, maskedHtml, companyRows, policyMetrics, openHomeIntake, homeIntakeMarkup, rememberUpload, adoptUploads, uploadsMarkup, isSourceBlocked, markSourceBlocked, clearSourceBlocked, forgetBlockedSources, interpretMarkup, interpretPicking, guestMarkup, guestAsk, finishGuest, applicationIntro, applicationNote, guidanceMarkup, guidanceDetail, policyDetail, versionReview });
 })();
