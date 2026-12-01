@@ -12,7 +12,8 @@
     match: { ...window.PolicyPersonas.get('match'), subject: '政策匹配', icon: 'search', prompts: ['为什么是这个匹配度', '还差哪些条件', '截止时间和补贴金额'], placeholder: '问问匹配原因、政策条件或适用范围……' },
     interpret: { ...window.PolicyPersonas.get('interpret'), subject: '条件解读', icon: 'book', prompts: ['申报条件怎么看？', '需要准备哪些材料？'], placeholder: '问问政策条款、适用范围或材料要求……' },
     diagnosis: { ...window.PolicyPersonas.get('diagnosis'), subject: '差距诊断', icon: 'check', prompts: ['还差哪些材料？', '应该先补什么？'], placeholder: '问问当前缺口，或需要补充哪些证明……' },
-    assembly: { ...window.PolicyPersonas.get('assembly'), subject: '材料组稿', icon: 'file', prompts: ['还缺哪些材料', '申报书要写什么', '帮我润色申报书'], placeholder: '问问缺什么材料，或者该怎么写……' },
+    // 用户消息左侧的小标签和侧栏、顶部步骤叫法一致（设计稿 figma-1201/08 写“整理申报材料”）。
+    assembly: { ...window.PolicyPersonas.get('assembly'), subject: '整理申报材料', icon: 'file', prompts: ['还缺哪些材料', '申报书要写什么', '帮我润色申报书'], placeholder: '问问缺什么材料，或者该怎么写……' },
     guidance: { ...window.PolicyPersonas.get('guidance'), subject: '办理指引', icon: 'route', prompts: ['材料准备好了，帮我检查', '去哪里提交', '截止到什么时候'], placeholder: '问问材料是否齐全、去哪里提交或截止时间……' },
     review: { ...window.PolicyPersonas.get('review'), subject: '人工确认', icon: 'book', prompts: ['这个版本还要核对什么？', '有哪些历史版本？'], placeholder: '问问当前版本、引用来源或待核对内容……' },
     general: { ...window.PolicyPersonas.get('general'), subject: '项目沟通', icon: 'book', prompts: ['当前项目进展如何？', '接下来先处理什么？'], placeholder: '问问项目进度、资料缺口或材料版本……' },
@@ -42,7 +43,7 @@
     if (['match', 'interpret'].includes(workId)) {
       action = write ? '写申报材料' : submit ? '办理提交' : '';
       if (!action && /政策|条件|符合|满足|材料|资料|时间|截止|期限|金额|补贴|多少钱|原文|链接|部门|匹配|为什么|原因|概率|通过率|获批|企业|地区|行业|规模|营收|范围/.test(message)) return '';
-      intro = '我是政策匹配顾问，专注于帮您：';
+      intro = '我是政策匹配与诊断专员，专注于帮您：';
       duties = '1. 按企业情况找到能申报的政策；\n2. 讲清每项政策的申报条件、材料要求、截止时间和金额；\n3. 解释匹配度高低和匹配原因。';
       follow = action === '写申报材料' ? '选好政策后点“申报这项政策”，申报材料专员会帮您准备材料。' : action === '办理提交' ? '材料准备好后，在“办理提交”这一步告诉您去哪里提交。' : '可以告诉我企业名称，或问问某项政策的条件。';
     } else if (['assembly', 'diagnosis', 'review'].includes(workId)) {
@@ -369,7 +370,11 @@
       const avatar = isUser
         ? '<span class="chat-message-avatar chat-message-user-avatar" aria-hidden="true">企</span>'
         : `<span class="chat-message-avatar chat-message-expert-avatar" aria-hidden="true" style="--portrait-x:${author.x}%;--portrait-y:${author.y}%"></span>`;
-      return `<div class="chat-message-row ${isUser ? 'is-user' : 'is-assistant'}">${avatar}<div class="chat-message-body"><span class="chat-message-name">${isUser ? '企业负责人' : E(author.name)}</span><p class="chat-message chat-${message.role}${context ? ' chat-context' : ''}">${E(message.text)}</p></div></div>`;
+      // 12-02 设计稿：用户消息左边带一个蓝色小标签，写当前对话在做什么（样式见 figma.css“对话页”一节）。
+      const body = isUser
+        ? `<p class="chat-message chat-user"><span class="chat-user-chip"><img src="assets/figma/shell/chip-match.svg" alt="" width="16" height="16"><span>${E(author.subject)}</span></span><span class="chat-user-text">${E(message.text)}</span></p>`
+        : `<p class="chat-message chat-${message.role}${context ? ' chat-context' : ''}">${E(message.text)}</p>`;
+      return `<div class="chat-message-row ${isUser ? 'is-user' : 'is-assistant'}">${avatar}<div class="chat-message-body"><span class="chat-message-name">${isUser ? '企业负责人' : E(author.name)}</span>${body}</div></div>`;
     };
     // 被拦截的消息按发送位置插回对话：气泡换成拦截样式，下方给“编辑重发”。
     const blockedThread = [...messages];
@@ -387,25 +392,32 @@
     const transcript=window.PolicyMatch?.pickTranscript(task,workId)||'';
     const lead=workId==='assembly'&&task.entry==='assembly'&&!policyCheck?window.PolicyMatch?.policyCheckLead(task)||'':'';
     // 入口 3：核对卡之后，“看办事指南”“去补写”按点击先后各出一问一答。
-    const guideFlow=guidanceCheck?(window.PolicyMatch?.guideSteps(task.id)||[]).map(step=>step==='guide'?window.PolicyMatch.userBubble('看办事指南')+(window.PolicyMatch.guidanceMarkup(task)||''):window.PolicyMatch.userBubble('去补写')+prepMarkup(task)).join(''):'';
+    const guideFlow=guidanceCheck?(window.PolicyMatch?.guideSteps(task.id)||[]).map(step=>step==='guide'?window.PolicyMatch.userBubble('看办事指南','guidance')+(window.PolicyMatch.guidanceMarkup(task)||''):window.PolicyMatch.userBubble('去补写','guidance')+prepMarkup(task)).join(''):'';
     const interpreting=policyCheck||(guidanceCheck?guidanceCheck+guideFlow:'')||noTemplate||(choosingPolicy?window.PolicyMatch?.assemblyPicker(task)||'':workId==='interpret'?window.PolicyMatch?.interpretMarkup(task)||'':workId==='guidance'?window.PolicyMatch?.guidanceMarkup(task)||'':'');
     const intake=interpreting||(workId==='profile'?window.PolicyMatch?.intakeMarkup(task)||'':workId==='match'?window.PolicyMatch?.matchChatMarkup(task)||'':'');
     const collecting=workId==='profile'&&window.PolicyMatch?.intakeActive(task)||workId==='match'&&window.PolicyMatch?.matchPending(task)||workId==='interpret'&&window.PolicyMatch?.interpretPicking(task);
     const attach=window.PolicyMatch?.composerAttach(task,workId==='profile'||workId==='match'&&window.PolicyMatch.intakeActive(task))||'';
+    // 12-02 设计稿（figma-1201/02）：问 4 项时，输入框卡上部放问题面板，发送即开始匹配（match.js handleAskSubmit）；这时输入框不必填。
+    const asking=Boolean(window.PolicyMatch?.asking?.(task));
+    const ask=asking?window.PolicyMatch.askPanel(task):'';
     const needsPolicy=['diagnosis','assembly','review'].includes(workId)&&!task.steps.match&&!(workId==='assembly'&&policyFor(task)?.noPolicy);
     // V2.3：办理提交里点了“待整理 / 去补写”，材料收集卡片就在这个会话里弹出，不切到申报材料。
     const prep=workId==='assembly'&&task.steps.match&&task.steps.diagnosis&&!noTemplate&&!policyCheck?prepMarkup(task,lead):workId==='guidance'&&!guidanceCheck&&task.steps.match&&window.PolicyMatch?.prepOpen(task.id)?prepMarkup(task):'';
     const prepOnly=prep&&incomplete(task).length>0;
+    // 12-02 设计稿（figma-1201/08、08b、09）：整理申报材料时材料块放进输入框卡上部（match.js uploadPanel），
+    // 对话里只留一句引导和状态行（uploadTurn）；“必传文件传齐才能进行下一步”仍按上面的 prep / prepOnly 判断，没有材料项时退回原来的气泡。
+    const upload=prep&&workId==='assembly'?window.PolicyMatch?.uploadTurn?.(task,lead)||'':'';
+    const uploadBox=upload?window.PolicyMatch.uploadPanel(task,workId):'';
     // 办理指引还没选政策：通用流程和“先选政策”放在同一张卡片里。
     const noPolicyGuide=workId==='guidance'&&!hasPolicy(task)&&!interpreting;
     const currentTaskBubble=collecting||interpreting||prepOnly?'':noPolicyGuide?consultationMarkup(task,workId,{...action,detail:answer(task,'',workId),multiline:true}):needsPolicy?consultationMarkup(task,workId,{route:'task',work:'match',label:'去选政策',detail:'选定要申报的政策后，我就能开始。没选之前可以先问我。'}):['profile','match','diagnosis','assembly','review'].includes(workId)?confirmationMarkup(task,workId):consultationMarkup(task,workId,action);
     return `<section class="adviser-card${collecting?(workId==='interpret'?' is-picking':' has-intake'):''}" data-chat-task="${E(task.id)}" data-chat-work="${workId}" aria-label="${E(expert.name)}对话">
       <header><span class="role-avatar chat-expert-avatar" aria-hidden="true" style="--portrait-x:${expert.x}%;--portrait-y:${expert.y}%"></span><div class="chat-header-identity"><h2>${E(expert.name)}</h2><div class="chat-expert-meta"><span class="muted chat-expert-subject">${expert.doing ? `正在帮你${E(expert.doing)}` : E(expert.can)}</span>${statusLabel}</div></div></header>
-      <div class="chat-scroll-region" tabindex="0" aria-label="对话记录"><div class="chat-messages" aria-live="polite">${transcript}${policyNote}${intake || (prep || noPolicyGuide ? '' : messageHtml({ role: 'assistant', text: answer(task, '', workId), workId }, true))}${window.PolicyMatch?.uploadsMarkup(task,workId)||''}${prep}${prep&&!prepOnly&&workId==='assembly'&&currentTaskBubble?window.PolicyMatch.userBubble('材料传好了'):''}${currentTaskBubble}${blockedThread.map(entry => entry.role ? messageHtml(entry) : blockedHtml(entry)).join('')}</div>
+      <div class="chat-scroll-region" tabindex="0" aria-label="对话记录"><div class="chat-messages" aria-live="polite">${transcript}${policyNote}${intake || (prep || noPolicyGuide ? '' : messageHtml({ role: 'assistant', text: answer(task, '', workId), workId }, true))}${window.PolicyMatch?.uploadsMarkup(task,workId)||''}${upload||prep}${prep&&!prepOnly&&workId==='assembly'&&currentTaskBubble?window.PolicyMatch.userBubble('材料传好了','assembly'):''}${currentTaskBubble}${blockedThread.map(entry => entry.role ? messageHtml(entry) : blockedHtml(entry)).join('')}</div>
         ${history.length ? `<details class="chat-project-history"><summary>项目历史对话 <span>${history.length} 条</span></summary><div class="chat-messages">${history.map(message => messageHtml(message)).join('')}</div></details>` : ''}
       </div>
       <div class="chat-composer"><div class="chat-suggestions">${expert.prompts.map(prompt => `<button data-action="chat-prompt" data-task="${E(task.id)}" data-work="${workId}" data-prompt="${E(prompt)}">${E(prompt.replace(/[？?]$/, ''))}</button>`).join('')}</div>
-        <form id="adviser-chat-form" data-task="${E(task.id)}" data-work="${workId}">${attach}<label class="sr-only" for="adviser-message">向${E(expert.name)}提问</label><textarea id="adviser-message" name="message" rows="1" maxlength="2000" required placeholder="${E(expert.placeholder)}">${E(drafts.get(keyFor(task.id, workId)) || '')}</textarea><button type="submit" class="icon-button chat-send" aria-label="发送问题">${I('arrow')}</button></form>
+        <form id="adviser-chat-form" data-task="${E(task.id)}" data-work="${workId}"${ask||uploadBox?' data-panel':''}${uploadBox?' data-upload':''}>${attach}${ask}${uploadBox}<label class="sr-only" for="adviser-message">向${E(expert.name)}提问</label><textarea id="adviser-message" name="message" rows="1" maxlength="2000"${asking||uploadBox?'':' required'} placeholder="${E(asking?'可输入信息，AI自动匹配':uploadBox?'拖拽文件到此区域或点击 ＋ 上传，可多份文件一起上传AI会自动识别。':expert.placeholder)}">${E(drafts.get(keyFor(task.id, workId)) || '')}</textarea><button type="submit" class="icon-button chat-send" aria-label="${asking?'开始匹配':'发送问题'}"${asking?` data-action="intake-confirm" data-task="${E(task.id)}"`:''}>${I('arrow')}</button></form>
       </div>
     </section>`;
   }
@@ -426,7 +438,8 @@
     const panel = page?.querySelector('.adviser-card[data-chat-task]');
     const input = panel?.querySelector('#adviser-message');
     if (input) drafts.set(keyFor(panel.dataset.chatTask, validWork(panel.dataset.chatWork)), input.value.slice(0, 2000));
-    return { documentKey: page?.dataset.chatDocumentKey, rowCount: rows.length, top: region ? region.scrollTop : window.scrollY };
+    // 上传资料面板自己会滚动：上传后重绘，记下它滚到哪里。
+    return { documentKey: page?.dataset.chatDocumentKey, rowCount: rows.length, top: region ? region.scrollTop : window.scrollY, boxTop: page?.querySelector('[data-upload-panel]')?.scrollTop || 0 };
   }
 
   function restoreView({ previous, followLatest = false } = {}) {
@@ -435,6 +448,8 @@
     const input = panel?.querySelector('#adviser-message');
     const key = panel && keyFor(panel.dataset.chatTask, validWork(panel.dataset.chatWork));
     if (input && drafts.has(key)) input.value = drafts.get(key);
+    const box = page?.querySelector('[data-upload-panel]');
+    if (box && previous?.boxTop) box.scrollTop = previous.boxTop;
     if (!region && !home) return false;
     const same = previous?.documentKey === page.dataset.chatDocumentKey;
     const scroller = region || window;
@@ -519,7 +534,33 @@
     const input = document.querySelector('#adviser-message');
     if (input) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
   });
+  // 整理申报材料时，文件可以直接拖进输入框卡（设计稿 figma-1201/08）：拖入时卡片高亮，松手后走多文件自动对应（match.js bulkUpload）。
+  // 面板打开期间，拖到页面别处也不让浏览器直接打开文件（那样会离开当前页面）。
+  const uploadForm = target => target instanceof Element ? target.closest('#adviser-chat-form[data-upload]') : null;
+  const draggingFiles = event => Boolean(event.dataTransfer) && Array.from(event.dataTransfer.types || []).includes('Files');
+  document.addEventListener('dragover', event => {
+    if (!draggingFiles(event) || !document.querySelector('#adviser-chat-form[data-upload]')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    uploadForm(event.target)?.classList.add('is-dragover');
+  });
+  document.addEventListener('dragleave', event => {
+    const form = uploadForm(event.target);
+    if (form && !(event.relatedTarget instanceof Node && form.contains(event.relatedTarget))) form.classList.remove('is-dragover');
+  });
+  document.addEventListener('drop', event => {
+    if (!draggingFiles(event) || !document.querySelector('#adviser-chat-form[data-upload]')) return;
+    document.querySelectorAll('#adviser-chat-form.is-dragover').forEach(node => node.classList.remove('is-dragover'));
+    // 拖到某个上传按钮上：交给这个按钮自己处理（和点它选文件一样，是单个上传或 AI 生成）。
+    if (event.target instanceof Element && event.target.closest('.fg-up-tile')) return;
+    event.preventDefault();
+    const form = uploadForm(event.target);
+    const files = Array.from(event.dataTransfer.files || []);
+    if (form && files.length) window.PolicyMatch?.bulkUpload?.(S().getTask(form.dataset.task), files);
+  });
   window.PolicyChat = Object.freeze({ uploadRow, adviceMarkup, materialCard, prepSections, render, captureView, restoreView, answerFor: answer,
+    // 当前对话在做什么（“政策匹配”“材料组稿”……），用户消息左侧的小标签用。
+    subject: workId => experts[validWork(workId)].subject,
     forgetTask(taskId) {
       for (const map of [drafts, blockedMessages]) {
         for (const key of map.keys()) if(key.startsWith(`${taskId}:`)) map.delete(key);
@@ -533,6 +574,8 @@
     handleSubmit(form, event) {
       if (form.id !== 'adviser-chat-form') return false;
       event.preventDefault();
+      // 问题面板打开时（match.js asking），发送 = 按已选信息开始匹配，不当成一条对话消息。
+      if (window.PolicyMatch?.handleAskSubmit?.(form)) return true;
       send(form.dataset.task, new FormData(form).get('message') || '', form.dataset.work, true);
       return true;
     },

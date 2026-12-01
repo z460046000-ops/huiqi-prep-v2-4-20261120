@@ -260,7 +260,7 @@
     sidebar();
     B.syncSelection();
     window.PolicyHomeFeed?.mount();
-    document.title = '惠企政策智能体V2.4';
+    document.title = '政策申报助手';
     restoreFormDraft();
     const documentContent=page.querySelector('.workspace-content');
     if(documentContent)documentContent.scrollTop=documentPositions.get(nextDocumentKey) || 0;
@@ -363,6 +363,11 @@
       navigate('dashboard',{work:target.dataset.work==='match'?'interpret':target.dataset.work});
       return;
     }
+    if (target.dataset.action==='home-upload-hint') {
+      // 首页输入框的“+”：首页不接收文件，进入对话后再上传。
+      toast('进入对话后可上传资料');
+      return;
+    }
     if (target.dataset.action==='home-remove-file') {
       startDraft.files=startDraft.files.filter(file=>file.id!==target.dataset.file);
       render();
@@ -421,7 +426,7 @@
       document.body.classList.add('menu-open');
       document.querySelector('.sidebar-backdrop').hidden = false;
       target.setAttribute('aria-expanded','true');
-      document.querySelector('.sidebar .brand').focus();
+      document.querySelector('.sidebar .fg-new-chat').focus();
     } else if (action === 'close-menu') { closeMenu(); document.querySelector('[data-action="open-menu"]').focus(); }
     else if (action === 'prompt-fill') {
       const input = page.querySelector('#task-request');
@@ -583,6 +588,13 @@
     field.focus?.({preventScroll:true});
   }, true);
   document.addEventListener('input', event => { if (event.target?.getAttribute?.('aria-invalid')) event.target.removeAttribute('aria-invalid'); });
+  // 首页企业名称是多行输入区：回车直接开始（相当于点发送）；输入法选词时的回车不算。
+  document.addEventListener('keydown', event => {
+    const field=event.target;
+    if (field?.id !== 'start-company-name' || field.tagName !== 'TEXTAREA' || event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    field.form?.requestSubmit();
+  });
   document.addEventListener('submit', event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
@@ -602,12 +614,17 @@
       if (!name || name.length>300) {formError(form,'请填写企业名称，最多300字。');return;}
       // 快捷入口的名称和选择器在同一张表单里，回车等于点确定。
       if (form.matches('.start-quick-form')) {form.querySelector('.button-primary[data-action="home-intake-finish"]').click();return;}
-      // 首页先原地展开表单，确定或跳过时才建项目。
+      // 首页：提交企业名称直接建项目、进入对话（设计稿 figma-1201/01-首页），不再原地展开选填问题。
       if (form.matches('.start-hero-form')) {
-        window.PolicyMatch.openHomeIntake();
-        render();
-        const first=page.querySelector('[data-home-intake] input, [data-home-intake] button');
-        first?.focus({preventScroll:true});
+        if (form.dataset.started) return;
+        const before=S.getState().tasks.length;
+        // 输入区是多行文本，企业名称里的换行并成空格。
+        const field=form.querySelector('#start-company-name');
+        if (field) field.value=field.value.replace(/\s+/g,' ').trim();
+        form.dataset.started='true';
+        window.PolicyMatch.finishHomeIntake();
+        // 没建成（如存储失败）时放开，可以重试。
+        if(S.getState().tasks.length===before)delete form.dataset.started;
         return;
       }
       if (form.dataset.started) return;

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f5f6f8">
-  <title>惠企政策智能体V2.4</title>
+  <title>政策申报助手</title>
   <meta name="description" content="企政策智能体V2.3">
   <meta property="og:title" content="企政策智能体V2.3">
   <meta property="og:description" content="企政策智能体V2.3">
@@ -20,9 +20,9 @@
   <link rel="stylesheet" href="match.css?v=rules-1126b">
   <link rel="stylesheet" href="drawer.css?v=glass-d11-check">
   <link rel="stylesheet" href="start-home.css?v=glass-d11-check">
-  <link rel="stylesheet" href="aurora-glass.css?v=glass-d11-check">
   <link rel="stylesheet" href="v23.css?v=guide-1113">
-  <link rel="stylesheet" href="calm.css?v=footer-1130">
+  <link rel="stylesheet" href="calm.css?v=confirm-1202">
+  <link rel="stylesheet" href="figma.css?v=upload-1202b">
   <script defer src="expert-personas.js?v=subsidy-1110"></script>
   <script defer src="sim.js?v=rules-1126b"></script>
   <script defer src="public-policy-data.js?v=cond-1130"></script>
@@ -30,34 +30,35 @@
   <script defer src="home-feed.js?v=glass-d11-check"></script>
   <script defer src="demo-data.js?v=glass-d11-check"></script>
   <script defer src="store.js?v=v24-own-1120"></script>
-  <script defer src="materials.js?v=ai-1112"></script>
-  <script defer src="views.js?v=nochips-1116"></script>
-  <script defer src="match.js?v=prompts-1130"></script>
-  <script defer src="chat.js?v=prompts-1130b"></script>
-  <script defer src="project-workspace.js?v=story-1130"></script>
+  <script defer src="materials.js?v=upload-1202"></script>
+  <script defer src="views.js?v=home-1202a"></script>
+  <script defer src="match.js?v=upload-1202"></script>
+  <script defer src="chat.js?v=upload-1202"></script>
+  <script defer src="project-workspace.js?v=chat-1202"></script>
   <script defer src="batch.js?v=v24-own-1120"></script>
-  <script defer src="scenarios.js?v=rules-1126b"></script>
-  <script defer src="app.js?v=toast-1127"></script>
+  <script defer src="scenarios.js?v=decide-1202"></script>
+  <script defer src="app.js?v=home-1202a"></script>
 </head>
 <body>
   <a class="skip-link" href="#page-content">跳到主要内容</a>
   <div class="app-shell">
     <button class="sidebar-backdrop" aria-label="关闭菜单" data-action="close-menu" hidden></button>
     <aside class="sidebar" id="sidebar" aria-label="主要导航">
-      <a class="brand" href="#dashboard" data-route="dashboard" aria-label="返回惠企政策平台首页">
-        <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="6" width="22" height="22" rx="3"/><path d="M11 3v28M21 3v28M2 16h28"/></svg>
-        <span>惠企政策平台</span>
-      </a>
+      <div class="brand">
+        <img src="assets/figma/shell/logo.svg" alt="">
+        <span>政策申报助手</span>
+      </div>
       <button class="create-button" data-route="new" hidden><span data-icon="plus"></span>创建新任务</button>
+      <a class="fg-new-chat" href="#dashboard" data-route="dashboard"><img src="assets/figma/shell/new-chat.svg" alt="">新对话</a>
       <!-- V2.3：左侧导航：匹配政策 / 整理申报材料 / 办理指引（每次都新开对话），我的材料，最近对话。 -->
       <nav class="primary-nav" aria-label="主要导航">
-        <a href="#dashboard?work=interpret" data-nav="interpret" data-action="nav-work" data-work="interpret" title="不知道能申报什么政策，从企业开始找"><span data-icon="grid"></span>匹配政策</a>
-        <a href="#dashboard?work=assembly" data-nav="assembly" data-action="nav-work" data-work="assembly" title="已经选好政策，来整理申报材料"><span data-icon="step-compose"></span>整理申报材料</a>
-        <a href="#dashboard?work=guidance" data-nav="guidance" data-action="nav-work" data-work="guidance" title="材料已经备好，来核对并了解怎么提交"><span data-icon="step-submit"></span>办理指引</a>
+        <a href="#dashboard?work=interpret" data-nav="interpret" data-action="nav-work" data-work="interpret" title="不知道能申报什么政策，从企业开始找"><span data-icon="grid"></span><img src="assets/figma/shell/nav-match.svg" alt="">匹配政策</a>
+        <a href="#dashboard?work=assembly" data-nav="assembly" data-action="nav-work" data-work="assembly" title="已经选好政策，来整理申报材料"><span data-icon="step-compose"></span><img src="assets/figma/shell/nav-assembly.svg" alt="">整理申报材料</a>
+        <a href="#dashboard?work=guidance" data-nav="guidance" data-action="nav-work" data-work="guidance" title="材料已经备好，来核对并了解怎么提交"><span data-icon="step-submit"></span><img src="assets/figma/shell/nav-guidance.svg" alt="">办理指引</a>
         <a href="#batch" data-nav="batch" hidden><span data-icon="search"></span>批量匹配</a>
         <a href="#services" data-nav="services" hidden><span data-icon="layers"></span>政策服务</a>
         <div class="sidebar-section-heading nav-group-heading">我的材料</div>
-        <a href="#library" data-nav="library"><span data-icon="folder"></span>申报材料库</a>
+        <a href="#library" data-nav="library"><span data-icon="folder"></span><img src="assets/figma/shell/nav-folder.svg" alt="">申报材料库</a>
       </nav>
       <div class="sidebar-projects"><div class="sidebar-section-heading">最近对话</div><div id="recent-projects"></div></div>
       <!-- 演示入口：和产品导航分开，固定在左下角，正式版不带。 -->
@@ -65,7 +66,7 @@
       <div class="sidebar-bottom"><div class="demo-identity"><span class="identity-mark">企</span><div><strong>企业服务空间</strong></div><span class="demo-dot" aria-hidden="true"></span></div><p id="storage-status" class="storage-status" aria-live="polite"></p></div>
     </aside>
     <div class="app-account">
-      <button type="button" class="app-avatar" data-account-toggle aria-label="账号" aria-haspopup="true" aria-expanded="false"><img src="assets/default-avatar.png" alt=""></button>
+      <button type="button" class="app-avatar" data-account-toggle aria-label="账号" aria-haspopup="true" aria-expanded="false"><img src="assets/default-avatar.png" alt=""></button><span class="fg-account-name">万大圣用户</span>
       <div class="account-menu" role="menu" hidden>
         <div class="account-menu-head">
           <img src="assets/default-avatar.png" alt="">
@@ -75,7 +76,7 @@
       </div>
     </div>
     <div class="main-shell">
-      <header class="mobile-header"><button class="icon-button" aria-label="打开菜单" aria-expanded="false" aria-controls="sidebar" data-action="open-menu"><span data-icon="menu"></span></button><a href="landing.html">惠企政策平台</a></header>
+      <header class="mobile-header"><button class="icon-button" aria-label="打开菜单" aria-expanded="false" aria-controls="sidebar" data-action="open-menu"><span data-icon="menu"></span></button><a href="landing.html">政策申报助手</a></header>
       <div class="user-filter" hidden><label for="user-type">用户筛选</label><select id="user-type"><option value="enterprise">企业用户</option><option value="researcher">政策研究员</option></select></div>
       <main id="main-content"><div id="page-content" tabindex="-1"></div></main>
     </div>
