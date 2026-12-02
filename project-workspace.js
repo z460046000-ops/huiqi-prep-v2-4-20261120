@@ -95,11 +95,10 @@
     // 地区和行业来自企业数据，有才显示。
     const region=task.company.region||answers.region,industry=task.company.industry||answers.industry;
     const rows=window.PolicyMatch?.portraitRows(task)||[['企业名称',task.company.name]];
+    const open=window.PolicyMatch?.openCount(task);
     const editing=window.PolicyMatch?.portraitEditing(task.id);
-    // 12-02 设计稿：标题后面紧跟“已了解 X/总数”，分母是全部画像字段，分子是已经有值的。
-    const known=rows.filter(([,value])=>value).length;
     // 企业画像卡下面不再列“企业资料”（2026-11-12 用户要求，三个入口都去掉）。
-    return `<section class="context-card workspace-summary"><header class="context-card-heading"><div class="fg-portrait-title"><h2>企业画像</h2><span>已了解 ${known}/${rows.length}</span></div>${editing?'':`<button type="button" class="text-button workspace-portrait-edit" data-action="portrait-edit" data-task="${E(task.id)}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M17.6 3.4a2 2 0 0 1 2.8 2.8L12 14.6 8.5 15.5l.9-3.5z"/></svg>编辑信息</button>`}</header>${window.PolicyMatch?.companyNotFound(task)?'<p class="portrait-notfound">没有查到工商信息，以下只有您填写的内容</p>':''}${editing ? window.PolicyMatch.portraitEditor(task) : `<dl class="workspace-portrait">${rows.map(([label,value])=>`<div><dt>${E(label)}</dt><dd${value?'':' class="is-empty"'}>${E(value||'待补充')}</dd></div>`).join('')}</dl>`}</section>`;
+    return `<section class="context-card workspace-summary"><header class="context-card-heading"><h2>企业画像</h2>${editing?'':`<button type="button" class="text-button workspace-portrait-edit" data-action="portrait-edit" data-task="${E(task.id)}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M17.6 3.4a2 2 0 0 1 2.8 2.8L12 14.6 8.5 15.5l.9-3.5z"/></svg>编辑信息</button>`}</header>${window.PolicyMatch?.companyNotFound(task)?'<p class="portrait-notfound">没有查到工商信息，以下只有您填写的内容</p>':''}${editing ? window.PolicyMatch.portraitEditor(task) : `<dl class="workspace-portrait">${rows.map(([label,value])=>`<div><dt>${E(label)}</dt><dd${value?'':' class="is-empty"'}>${E(value||'待补充')}</dd></div>`).join('')}${typeof open==='number'?`<div><dt>可申报政策</dt><dd>${open} 项</dd></div>`:''}</dl>`}</section>`;
   }
   function renderContext(task, item, {content='',route='task',capabilities=false}={}) {
     const E=U().escape,I=U().icon;
@@ -240,7 +239,7 @@
     const panelLabel=items.some(i=>i.id===activeTab) ? `aria-labelledby="expert-tab-${activeTab}"` : `aria-label="${E(window.PolicyPersonas.get(selected).name)}对话"`;
     return `<div class="project-workspace" data-task="${E(task.id)}" data-work="${selected}" data-capabilities="${capabilities}" data-view-route="${E(route)}"><div class="workspace-body${!['task','expert'].includes(route) ? ' is-document-open' : ''}">
       <section class="workspace-main" aria-label="项目专家工作区">
-        <header class="project-workspace-header"><div class="project-heading"><button class="icon-button" data-route="dashboard" aria-label="查看所有项目">${I('arrow')}</button><div><h1 title="${E(task.company.name || task.title)}">${E(task.company.name || task.title)}</h1><p class="muted">${E(task.company.name || '企业档案待填写')}</p></div></div></header>
+        <header class="project-workspace-header"><div class="project-heading"><button class="icon-button" data-route="dashboard" aria-label="查看所有项目">${I('arrow')}</button><div><h1 title="${E(task.title)}">${E(task.title)}</h1><p class="muted">${E(task.company.name || '企业档案待填写')}</p></div></div></header>
         <section class="workspace-conversation" aria-label="专家协作"><div class="workspace-expert-strip"><button class="expert-scroll-control" type="button" data-action="workspace-expert-scroll" data-direction="-1" aria-label="向左查看更多专家" hidden disabled>${I('arrow')}</button><nav class="workspace-status-grid${capabilities?' is-capability-grid':''}" role="tablist" aria-label="项目专家与负责事项">${cards}</nav><button class="expert-scroll-control" type="button" data-action="workspace-expert-scroll" data-direction="1" aria-label="向右查看更多专家" hidden disabled>${I('arrow')}</button></div><section id="workspace-panel" class="workspace-panel" role="tabpanel" ${panelLabel}>${panel}</section></section>
       </section>${renderContext(task,item,{content,route,capabilities})}
     </div></div>`;

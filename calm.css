@@ -354,13 +354,3 @@ body::before { content:""; display:block; position:fixed; inset:0; z-index:-1; p
 /* 政策详情底部：必备条件未达到时“人工咨询”和“申报这项政策”并排 */
 .interpret-footer>.interpret-footer-actions{display:flex;align-items:center;gap:14px;flex:none}
 .interpret-footer-actions .text-button{font-size:13px;white-space:nowrap}
-
-/* 查不到企业：企业名称下方红字（12-02 定，不建任务） */
-.company-name-error{max-width:720px;margin:8px auto 0;color:#f53f3f;font-size:13px;line-height:1.5;text-align:left}
-
-/* 申报前请确认：一句说明 */
-.diag-block .diag-hint{margin:-4px 0 8px;font-size:12px;color:#8a95a5;line-height:1.5}
-
-/* 切换企业卡：两个按钮（12-02 定） */
-.chat-switch-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
-.chat-switch-actions .button{white-space:nowrap}

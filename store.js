@@ -94,9 +94,7 @@
       selectedWorkId: workNames.includes(value.selectedWorkId) ? value.selectedWorkId : 'general',
       messages: Array.isArray(value.messages) ? value.messages.filter(message => plain(message) && ['user', 'assistant'].includes(message.role) && typeof message.text === 'string').slice(-1000).map(message => {
         const workId = workNames.includes(message.workId) ? message.workId : 'general';
-        const base = { role: message.role, text: text(message.text, '', 5000), workId, expertId: id(message.expertId) || expertIds[workId] };
-        // 切换企业卡（12-02 定）：保留卡片需要的字段。
-        return message.kind === 'switch' ? { ...base, kind: 'switch', id: text(message.id, '', 60), company: text(message.company, '', 300), ask: text(message.ask, '', 2000), resolved: Boolean(message.resolved) } : base;
+        return { role: message.role, text: text(message.text, '', 5000), workId, expertId: id(message.expertId) || expertIds[workId] };
       }) : [],
     };
   }

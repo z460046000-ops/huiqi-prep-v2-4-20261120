@@ -635,8 +635,5 @@
     } else if (input.hasAttribute('data-mat-note')) draft.note = input.value;
   });
 
-  window.PolicyMaterials = Object.freeze({ renderAssembly, renderLibrary, renderVersion, renderCompare, handleClick, handleSubmit, hasUnsavedDraft, importDraft, readFileText, generateMaterial, isGenerating, generatingCount, reuploadSection, syncBodyClamps, rememberFile, forgetFile,
-    // 本页留着的那份原文件（上传资料面板显示文件大小用；刷新页面后没有了）。
-    keptFile: (taskId, sourceId) => uploadedFiles.get(`${taskId}:${sourceId}`) || null,
-    forgetTask:taskId=>drafts.delete(taskId) });
+  window.PolicyMaterials = Object.freeze({ renderAssembly, renderLibrary, renderVersion, renderCompare, handleClick, handleSubmit, hasUnsavedDraft, importDraft, readFileText, generateMaterial, isGenerating, generatingCount, reuploadSection, syncBodyClamps, rememberFile, forgetFile, forgetTask:taskId=>drafts.delete(taskId) });
 })();

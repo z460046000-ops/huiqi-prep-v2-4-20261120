@@ -1,4 +1,4 @@
-/* 政策匹配：企业资料助理在对话里收集信息和资料，交接给政策匹配与诊断专员，由其在对话里逐项解析、列出政策。只在已收录的官方公开政策内按用户所选内容筛选排序，没有实时检索；文件只记录名称，不读取内容。 */
+/* 政策匹配：企业资料助理在对话里收集信息和资料，交接给政策匹配顾问，由其在对话里逐项解析、列出政策。只在已收录的官方公开政策内按用户所选内容筛选排序，没有实时检索；文件只记录名称，不读取内容。 */
 (() => {
   'use strict';
 
@@ -11,18 +11,16 @@
     { key: 'profit', label: '上年度利润总额', type: 'number', unit: '万元' },
     { key: 'netProfit', label: '上年度净利润', type: 'number', unit: '万元' },
     { key: 'tax', label: '上年度纳税总额', type: 'number', unit: '万元' },
-    { key: 'rdShare', label: '当前研发人员占比', options: ['5%以下', '5-10%', '10-15%', '15%以上'], interval: true },
+    { key: 'rdShare', label: '当前研发人数占比', options: ['5%以下', '5-10%', '10-15%', '15%以上'], interval: true },
     { key: 'assets', label: '上年度资产总额', type: 'number', unit: '万元' },
     { key: 'debtRatio', label: '上年度资产负债率', options: ['50%以下', '50-70%', '70%以上'], interval: true },
   ];
-  /* 匹配阶段：title 是匹配动画清单里的名字（12-02 起用短名词），keys 是这一步要比对的企业字段。 */
   const groups = [
-    { title: '企业画像', keys: [] },
-    { title: '申报条件', keys: ['revenue', 'rdFee'] },
+    { title: '企业画像（企业地图带出）', keys: [] },
+    { title: '按政策补充申报条件', keys: ['revenue', 'rdFee'] },
   ];
   const stageDelay = 1000;
-  /* rematch：这一轮匹配动画是画像保存后的重新匹配（引导语不同，见 runningMarkup）。 */
-  const state = { taskId: '', phase: 'result', stage: 0, timer: 0, drawerReturn: null, rematch: false };
+  const state = { taskId: '', phase: 'result', stage: 0, timer: 0, drawerReturn: null };
   const companyInlineEditTasks = new Set();
 
   const S = () => window.PolicyStore;
@@ -204,17 +202,14 @@
 
   /* V2.4：只有 AI 生成结果的气泡（匹配结果、追问回答、材料 AI 建议 / 核对结果、办理指引）底部带“重新生成”；引导、确认类气泡不带。
      点击后原地显示“正在重新生成…”，800ms 后按原内容重渲（原型没有模型，内容不变）。 */
-  /* 12-02 设计稿（figma-1201/02、05）：消息不带头像和名字。助手消息是普通文字，没有气泡底色；
-     用户消息是右对齐的浅灰块，左边一个蓝色小标签。样式在 figma.css“对话页”一节。 */
   function assistantBubble(text, card = '', role = 'match', regen = false) {
+    const person = window.PolicyPersonas.get(role);
     const regenMarkup = regen ? `<div class="chat-regen"><button type="button" class="text-button chat-regen-button" data-action="regen-bubble" data-role="${esc(role)}">${icon('refresh')}重新生成</button></div>` : '';
-    return `<div class="chat-message-row is-assistant"><div class="chat-message-body intake-body">${card ? `<div class="chat-message chat-assistant has-card"><p class="chat-bubble-lead">${esc(text)}</p>${card}</div>` : `<p class="chat-message chat-assistant">${esc(text)}</p>`}${regenMarkup}</div></div>`;
+    return `<div class="chat-message-row is-assistant"><span class="chat-message-avatar chat-message-expert-avatar" aria-hidden="true" style="--portrait-x:${person.x}%;--portrait-y:${person.y}%"></span><div class="chat-message-body intake-body"><span class="chat-message-name">${esc(person.name)}</span>${card ? `<div class="chat-message chat-assistant has-card"><p class="chat-bubble-lead">${esc(text)}</p>${card}</div>` : `<p class="chat-message chat-assistant">${esc(text)}</p>`}${regenMarkup}</div></div>`;
   }
 
-  /* 用户消息：标签写当前对话在做什么（政策匹配 / 材料组稿 / 办理指引……），文字取自 chat.js 的 experts.subject。 */
-  function userBubble(text, work = 'match') {
-    const subject = window.PolicyChat?.subject?.(work) || '政策匹配';
-    return `<div class="chat-message-row is-user"><div class="chat-message-body"><p class="chat-message chat-user"><span class="chat-user-chip"><img src="assets/figma/shell/chip-match.svg" alt="" width="16" height="16"><span>${esc(subject)}</span></span><span class="chat-user-text">${esc(text)}</span></p></div></div>`;
+  function userBubble(text) {
+    return `<div class="chat-message-row is-user"><span class="chat-message-avatar chat-message-user-avatar" aria-hidden="true">企</span><div class="chat-message-body"><span class="chat-message-name">企业负责人</span><p class="chat-message chat-user">${esc(text)}</p></div></div>`;
   }
 
   const questionControl = (question, answers) => question.type === 'number'
@@ -240,32 +235,18 @@
     return form;
   }
 
-  /* ---------- 问题面板（12-02 设计稿 figma-1201/02）：进入对话后先问 4 项，选好点发送开始匹配，不选也能直接发送 ----------
-     地区、行业、企业类型企业接口已带出的默认选中，用户可以改；营业收入、研发费用等经营数据不在这里问，
-     仍然匹配到政策后按政策追问（demandedFields）。面板在输入框卡上部（chat.js render），样式在 figma.css“对话页”一节。 */
-  const asking = task => ['confirm', 'blocked'].includes(task?.intake?.stage);
-  const ENTITY_TYPES = ['有限责任公司', '股份有限公司', '国有企业', '外商投资企业', '合伙企业', '个人独资企业', '个体工商户', '其他'];
-  const STAGES = ['初创期', '成长期', '成熟期'];
-  const ASK_FIELDS = [['entityType', '企业类型'], ['stage', '成长阶段'], ['region', '所在地区'], ['industry', '所属行业']];
-  /* 面板里选中的值：用户点过的优先（企业类型兼容旧数据里的 type），其次是企业接口带出的。 */
-  const askValue = (task, key) => {
-    const answers = answersOf(task), auto = apiProfile(task.company.name);
-    return key === 'entityType' ? answers.entityType || answers.type || auto.type : answers[key] || auto[key] || '';
-  };
-  /* 选项：企业类型、成长阶段是固定清单；地区、行业来自已收录政策，接口带出的值不在清单里时补在末尾，保证能显示为选中。 */
-  function askOptions(task, key) {
-    const list = { entityType: ENTITY_TYPES, stage: STAGES }[key] || fieldOptions(key);
-    const current = askValue(task, key);
-    return current && !list.includes(current) ? [...list, current] : list;
-  }
-  function askPanel(task) {
+  /* 点“确定”后先核对企业画像，确认了才匹配；点“跳过”直接按已有信息匹配。
+     确认卡只列自动带出的和已填的字段（手册 P8：第一轮展示 6–8 个），没填的按政策追问。 */
+  function confirmCard(task, stage) {
     const id = esc(task.id);
-    // data-panel：输入框卡里凡是放在文字输入区上面的面板都带它，表单按它排行（figma.css“对话页”）。
-    return `<div class="fg-ask" data-panel data-ask-panel data-task="${id}">${ASK_FIELDS.map(([key, label]) => {
-      const current = askValue(task, key);
-      const chips = askOptions(task, key).map(option => `<button type="button" class="fg-ask-chip" data-action="ask-pick" data-task="${id}" data-key="${key}" data-value="${esc(option)}" aria-pressed="${option === current}">${esc(option)}</button>`).join('');
-      return `<div class="fg-ask-row"><span class="fg-ask-label" id="ask-label-${key}">${label}</span><div class="fg-ask-options" role="group" aria-labelledby="ask-label-${key}">${chips}</div></div>`;
-    }).join('')}</div>`;
+    if (stage === 'blocked') return assistantBubble(`「${task.company.name}」的工商状态为${esc(companyRevoked(task))}，不能进入匹配。`, `<div class="intake-card company-blocked" role="status"><p><strong>企业状态异常</strong>工商登记状态为“${esc(companyRevoked(task))}”。请核对企业名称是否填错，或换一家正常经营的企业。</p><div class="intake-foot is-end"><button type="button" class="button button-secondary" data-action="intake-edit" data-task="${id}">修改企业名称</button></div></div>`);
+    const followLabels = new Set(questions.map(question => question.label));
+    const all = portraitRows(task);
+    const rows = all.filter(([label, value]) => value || !followLabels.has(label));
+    const known = all.filter(([, value]) => value).length;  // 与右侧画像卡同一口径：分母是全部画像字段
+    const notFound = companyNotFound(task) ? '<p class="confirm-note">没有查到工商信息，以下只有您填写的内容。</p>' : '';
+    // 所在地区由企业数据库带出，确认卡不再让用户选；没有时用户可点“修改”补充。
+    return assistantBubble('请核对企业画像，确认后开始匹配。', `<div class="intake-card portrait-confirm"><header><strong>企业画像</strong><span>已了解 ${known}/${all.length}</span></header>${notFound}<dl>${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd${value ? '' : ' class="is-empty"'}>${esc(value || '待补充')}</dd></div>`).join('')}</dl><div class="intake-foot is-end"><button type="button" class="text-button" data-action="intake-edit" data-task="${id}">修改</button><button type="button" class="button button-primary" data-action="intake-confirm" data-task="${id}">确认企业信息，开始匹配 ${icon('arrow')}</button></div></div>`);
   }
   function fieldsCard(task) {
     const answers = answersOf(task);
@@ -290,8 +271,7 @@
     const answers = answersOf(task), { stage } = task.intake;
     const greeting = `想帮「${task.company.name}」匹配政策，只需企业名称就能开始，其余信息匹配到政策后按需追问。`;
     if (stage === 'fields') return assistantBubble(greeting, fieldsCard(task));
-    // 12-02 设计稿：不再出画像确认卡。问题面板在输入框上方（askPanel），对话里只留用户发的企业名称和“正在询问用户”。
-    if (asking(task)) return `<div class="fg-turn">${userBubble(task.company.name)}${processMarkup(false)}${statusMarkup('正在询问用户')}</div>`;
+    if (stage === 'confirm' || stage === 'blocked') return `${assistantBubble(greeting)}${userBubble(answersSummary(answers))}${confirmCard(task, stage)}`;
     const edit = `<button type="button" class="text-button intake-edit" data-action="intake-edit" data-task="${esc(task.id)}">修改</button>`;
     const history = `${assistantBubble(greeting)}${userBubble(answersSummary(answers))}${edit}`;
     const count = filesOf(task).length;
@@ -564,8 +544,6 @@
       entityStatus: REVOKED_NAMES[name] || auto.entityStatus,
       foundedYears, ip, compliance: complianceOf(task),
       ...answers,
-      // 问题面板里选的企业类型（entityType，旧数据键名是 type）优先于企业接口带出的。
-      type: answers.entityType || answers.type || auto.type,
       region: answers.region || auto.region,
       industry: answers.industry || auto.industry,
     };
@@ -667,36 +645,23 @@
   const suggestPause = (result, policy) => Boolean(result) && result.score !== null && result.score < GAP_LINE && statusOf(policy) === 'open';
   const pauseTag = '<em class="policy-pause">条件差距较大，建议先补齐</em>';
 
-  /* ---------- 12-02 设计稿（figma-1201/06 政策列表、07 政策详情）：列表卡片和详情抽屉共用的小件。
-     页面只显示匹配度档位，不显示分数；档位、排序、对照表行的状态判断都不改（policyScore / matchPolicies / comparisonRows）。 ---------- */
-  const GRADE_CLASS = { 高: 'high', 中: 'mid', 低: 'low', 待确定: 'pending' };
-  // 刻度条三段从左到右是 低 / 中 / 高，当前档位那一段着色；待确定没有档位，三段都不着色、不显示三角。
-  const GRADE_SEGMENT = { 高: 3, 中: 2, 低: 1, 待确定: 0 };
-  const INFO_ICON = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="6.4"/><path d="M8 7.3v3.5M8 4.9v.2"/></svg>';
-  // ⓘ：沿用 help-tip 的悬停说明（data-tip），只把问号换成信息图标。
-  const infoTip = text => text ? `<span class="help-tip fg-info" tabindex="0" role="img" aria-label="${esc(text)}" data-tip="${esc(text)}">${INFO_ICON}</span>` : '';
-  // 大字匹配度 + 三段刻度条 + “匹配度 ⓘ”。没有匹配结果（没建项目的访客）时返回空。
-  function gradeBlock(result) {
-    if (!result) return '';
-    const level = result.level;
-    return `<div class="fg-grade is-${GRADE_CLASS[level] || 'pending'}" data-grade="${esc(level)}" data-segment="${GRADE_SEGMENT[level] || 0}"><strong class="fg-grade-text">${esc(level)}</strong><span class="fg-scale" aria-hidden="true"><i></i><i></i><i></i></span><span class="fg-grade-label">匹配度${infoTip(GRADE_TIPS[level])}</span></div>`;
-  }
-  // 小标签：地区、截止时间这类信息用浅蓝紫底；tone 换底色（status 灰：政策方向 / 已截止，hint 橙：差距提示）。
-  const cardTag = (text, tone = '') => text ? `<span class="fg-tag${tone ? ` is-${tone}` : ''}">${esc(text)}</span>` : '';
-  // 卡片和概况卡上的差距提示：行业不符优先于其他提示。
-  function cardHint(task, policy) {
-    const result = policyScore(task, policy), miss = industryMiss(task, policy);
-    return cardTag(miss ? `政策支持的行业不含${miss}，申报前核对` : result?.missingRequired ? '有必备条件未达到，建议人工咨询' : suggestPause(result, policy) ? '条件差距较大，建议先补齐' : result?.grade === '待确定' && statusOf(policy) === 'open' ? '补充企业信息后可以判断' : '', 'hint');
-  }
-  // 最高补贴金额：政策写明金额（policy.subsidy）才显示这一行，没写的不估算、不显示（12-02 定）。
-  // 前缀里的“最高”和行名重复，去掉；“单项最高”保留“单项”。
-  function subsidyLine(policy) {
+  /* 预估补贴：只用政策写明的金额或上限，没写的不估算，显示“以原文为准”。 */
+  function subsidyStat(policy) {
     const s = policy.subsidy;
-    if (!s) return '';
-    const scope = String(s.prefix || '').replace(/最高$/, '').trim();
-    return `<p class="fg-subsidy"><span>最高补贴金额：</span><strong>${scope ? `<small class="fg-subsidy-scope">${esc(scope)}</small>` : ''}${esc(s.value)}<small>${esc(s.unit === '万' ? '万元' : s.unit)}</small></strong>${confOf(policy, 'subsidy') === 'mid' ? officialNote(policy, '以原文为准') : ''}</p>`;
+    const note = officialNote(policy, '以原文为准');
+    return s ? `<span class="policy-stat policy-subsidy"><strong>${s.prefix ? `<small class="policy-stat-prefix">${esc(s.prefix)}</small>` : ''}${esc(s.value)}<small>${esc(s.unit)}</small></strong><small>预估补贴${confOf(policy, 'subsidy') === 'mid' ? ` · ${note}` : ''}</small></span>` : `<span class="policy-stat policy-subsidy is-text"><strong>${note}</strong><small>预估补贴</small></span>`;
   }
   const industryMiss = (task, policy) => { const industry = factsOf(task).industry; return policy.industryLimited && industry && policy.industries.length && !policy.industries.includes(industry) ? industry : ''; };
+  function scoreBadge(task, policy) {
+    const result = policyScore(task, policy);
+    const miss = industryMiss(task, policy);
+    // 差距提示：行业不符优先于其他提示。
+    const tag = miss ? `<em class="policy-pause is-card">政策支持的行业不含${esc(miss)}，申报前核对</em>` : result?.missingRequired ? '<em class="policy-pause is-card">有必备条件未达到，建议人工咨询</em>' : suggestPause(result, policy) ? '<em class="policy-pause is-card">条件差距较大，建议先补齐</em>' : result?.grade === '待确定' && statusOf(policy) === 'open' ? '<em class="policy-pause is-card is-pending">补充企业信息后可以判断</em>' : '';
+    return `<span class="policy-stats">${result ? scoreStat(result, policy, false) : ''}${subsidyStat(policy)}</span>${tag}`;
+  }
+  function scoreStat(result, policy, withPause = true) {
+    return result ? `<span class="policy-stat policy-score is-grade is-${{ 高: 'high', 中: 'mid', 低: 'low', 待确定: 'pending' }[result.level] || 'text'}"><strong>${result.level}</strong><small>匹配度${GRADE_TIPS[result.level] ? helpTip(GRADE_TIPS[result.level]) : ''}</small>${withPause && suggestPause(result, policy) ? pauseTag : ''}</span>` : '';
+  }
 
   function scoreText(task, policy) {
     const result = policy && policyScore(task, policy);
@@ -710,13 +675,14 @@
     return `<div class="interpret-score"><div class="score-orb${result ? '' : ' is-empty'}">${result ? `<strong>${result.level}</strong>` : '<strong>--</strong>'}<span>匹配度</span></div><p>${status === 'open' ? '' : status === 'closed' ? '这项政策已截止。' : '这项政策暂无申报窗口。'}${result ? '按现在的信息和资料估算，最终以主管部门审核为准。' : '告诉我企业情况和资料，我来估算。'}</p></div>`;
   }
 
-  /* 只想了解政策（没建项目）：政策列表和匹配结果用同一种卡片（compactCard）和同一行筛选（resultBar）。 */
+  const viewButton = (task, policy) => `<button type="button" class="text-button match-policy-view" data-action="match-drawer" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">查看 ${icon('chevron')}</button>`;
+
   function interpretPicker(task) {
     const matches = interpretMatches(task);
     const hasFacts = factsOf(task).region || factsOf(task).industry;
     const guide = hasFacts ? '' : `<div class="interpret-guide"><p>告诉我企业名称和情况，可以判断匹配度。</p>${task.id ? `<button type="button" class="text-button" data-action="portrait-edit" data-task="${esc(task.id)}">补充企业信息</button>` : '<button type="button" class="text-button" data-action="home-start-expert" data-work="profile">补充企业信息</button>'}</div>`;
-    const cards = matches.map(item => compactCard(task, item, false)).join('');
-    return assistantBubble('想了解哪项政策？选一项，我来讲清楚。', `<div class="intake-card match-result${onlyOpen ? ' only-open' : ''}">${guide}${resultBar(matches)}<div class="match-policy-grid">${cards}</div></div>`, 'match', true);
+    const cards = matches.map(({ policy, status }) => `<article class="match-policy is-compact is-clickable is-${status}${policyScore(task, policy) ? ' has-score' : ''}">${scoreBadge(task, policy)}<p class="match-policy-tag">${{ open: '正在申报', notice: '政策方向', closed: '已截止' }[status]}</p><h3><button type="button" class="match-policy-open" data-action="match-drawer" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${esc(policy.title)}</button></h3><p class="match-policy-meta">${esc(policy.region)} · ${esc(windowText(policy))}</p>${viewButton(task, policy)}</article>`).join('');
+    return assistantBubble('想了解哪项政策？选一项，我来讲清楚。', `<div class="intake-card match-result${onlyOpen ? ' only-open' : ''}"><div class="match-result-bar">${onlyOpenToggle()}</div>${guide}<div class="match-policy-grid">${cards}</div></div>`, 'match', true);
   }
 
   /* 数值门槛只用政策原文写明的（public-policy-data.js 里的 metrics / demands），原文没写就不判断。 */
@@ -743,25 +709,7 @@
   // 企业接口失败或超时（模拟开关）：不提示核对名称，提示稍后重试。
   const companyApiFailed = task => Boolean(companyKey(task)) && sim('apiTimeout');
   const companyNotFound = task => { const name = companyKey(task); return Boolean(name) && (companyApiFailed(task) || !REAL_COMPANIES[name] || Boolean(REVOKED_NAMES[name])); };
-  // 查不到企业（企业库没有，也不是注销吊销，接口也没出错）：不建任务，在企业名称下方红字提示，改对后再继续（12-02 定）。
-  const companyMissing = name => Boolean(name) && !REAL_COMPANIES[name] && !REVOKED_NAMES[name] && !sim('apiTimeout');
-  function showNameError(input, name) {
-    if (!input) return;
-    let el = document.querySelector('[data-name-error]');
-    if (!el) {
-      el = document.createElement('p'); el.className = 'company-name-error'; el.dataset.nameError = ''; el.setAttribute('role', 'alert');
-      (input.closest('.start-hero-field, .company-inline-form, #pick-composer-form') || input).insertAdjacentElement('afterend', el);
-    }
-    el.textContent = `没有查到「${name}」的工商信息，请核对企业全称是否和营业执照一致`;
-    input.setAttribute('aria-invalid', 'true');
-    input.focus();
-  }
-  // 改了名称就收起红字。
-  document.addEventListener('input', event => {
-    if (!event.target.matches?.('#start-company-name, .company-inline-form input, #pick-message')) return;
-    document.querySelector('[data-name-error]')?.remove();
-    event.target.removeAttribute('aria-invalid');
-  });
+  const companyRevoked = task => REVOKED_NAMES[companyKey(task)] || '';
   /* 经营风险：没有找到可公开核验的真实记录，只能用模拟开关演示，记录上写明是模拟的。 */
   const companyRisks = task => sim('risk') && !companyNotFound(task) ? [['经营异常（模拟）', '1 条，列入原因：通过登记的住所无法联系。这条记录由模拟开关生成，不是该企业的真实记录']] : [];
   function diagnosisCard(task) {
@@ -807,9 +755,8 @@
       return [key,answers[field]!==''&&Number.isInteger(n)&&n>=0&&n<=1000000?n:null];
     }));
   }
-  /* 画像 = 企业地图自动带出的字段 + 问题面板里问的成长阶段 + 按政策追问的字段（手册第 2 节），右侧画像卡用这一份。
-     顺序要和 PORTRAIT_LABELS 一致。 */
-  const PORTRAIT_LABELS = ['企业名称', '所在地区', '主体状态', '主体类型', '成长阶段', '所属行业', '成立年限', '员工人数', '合规记录', '知识产权', ...questions.map(question => question.label)];
+  /* 画像 = 企业地图自动带出的字段 + 按政策追问的字段（手册第 2 节），右侧画像卡和确认卡用同一份。 */
+  const PORTRAIT_LABELS = ['企业名称', '所在地区', '主体状态', '主体类型', '所属行业', '成立年限', '员工人数', '合规记录', '知识产权', ...questions.map(question => question.label)];
   function portraitRows(task) {
     const facts = factsOf(task), answers = answersOf(task);
     const region = (answers.region === '其他地区' ? '' : answers.region) || task.company.region || '';
@@ -820,7 +767,6 @@
       ['所在地区', region],
       ['主体状态', companyNotFound(task) ? '' : facts.entityStatus || ''],
       ['主体类型', facts.type || answers.type || ''],
-      ['成长阶段', answers.stage || ''],
       ['所属行业', industry],
       ['成立年限', facts.foundedYears === null || facts.foundedYears === undefined ? '' : `${facts.foundedYears} 年`],
       ['员工人数', facts.staff || ''],
@@ -841,7 +787,7 @@
     ];
   };
 
-  /* 区间字段（营收、增长率、研发人员占比、资产负债率、员工人数）和旧政策的研发费占比：
+  /* 区间字段（营收、增长率、研发人数占比、资产负债率、员工人数）和旧政策的研发费占比：
      整个区间都达到算满足，整个区间都达不到算不满足；跨过门槛时记“待补充（待确认）”，用追问让用户点“达到了 / 没达到 / 不确定”。 */
   const REVENUE_RANGES = { '500万以下': [0, 500], '500-2000万': [500, 2000], '2000-5000万': [2000, 5000], '5000万-1亿': [5000, 10000], '1-2亿': [10000, 20000], '2-5亿': [20000, 50000], '5-10亿': [50000, 100000], '10亿以上': [100000, Infinity] };
   const RD_RANGES = { '2%以下': [0, 2], '2%-3%': [2, 3], '3%-4%': [3, 4], '4%-5%': [4, 5], '5%-10%': [5, 10], '10%-15%': [10, 15], '15%以上': [15, Infinity] };
@@ -1131,11 +1077,10 @@
     const step=unknownStep?null:[...gaps].sort((a,b)=>(a.metric.need-a.metric.have)/a.metric.need-(b.metric.need-b.metric.have)/b.metric.need)[0];
     const next=step?scoreOf(result.rows.map(row=>row===step?{...row,status:'ready'}:row)):result;
     const lift=step&&result.score!==null&&next.grade!==result.grade;
-    // 12-02 设计稿（figma-1201/07）：抽屉顶部的一句话 AI 建议。界面只说“匹配度”，不说内部的“档位”，也不显示分数。
-    const now=`按现有信息，这项政策的匹配度为${result.level}`;
-    const text=result.missingRequired?`${now}，有必备条件未达到，建议先人工咨询。`:result.level==='待确定'?`${now}。能判断的条件不足 2 条，补齐企业信息后再判断；“申报前确认项”里的条件请对照政策原文核对，需要时可以人工咨询。`:unknownStep?`${now}。我还不知道您的${esc(unknownStep.label)}${unknownStep.isRequired?'（这是必备条件）':''}，告诉我后帮您重新计算匹配度。`:step?`${now}，${esc(step.label)}还差 ${step.metric.need-step.metric.have} ${metricUnit(step.metric.unit)}，补齐后${lift?`匹配度可从${result.level}提到${next.level}`:'更接近政策要求'}。`:result.pending?`${now}。还有 ${result.pending} 项待补充，补充后更准。`:(()=>{const tbc=result.rows.filter(row=>isScored(row)&&row.status==='tbc').length,ind=result.rows.find(row=>row.key==='industry'&&row.status==='missing');return ind||tbc?`${now}。${ind?'企业行业不在政策支持的行业里，申报前核对。':''}${tbc?`还有 ${tbc} 项政策写得不够明确（需确认），以原文为准。`:''}`:`${now}，条件已基本符合，可以准备申报材料。`;})();
-    // 设计稿只有标题和一句话：不再带提分图示和小字（免责声明仍在抽屉底部）。
-    return `<aside class="interpret-advice fg-advice" aria-label="AI 建议"><h3>AI建议</h3><p>${text}</p></aside>`;
+    const now=`按现有信息，这项政策的档位为 <b>${result.level}</b>`;
+    const text=result.missingRequired?`${now}，有必备条件未达到，不论分数都按「低」档显示，建议先人工咨询。`:result.level==='待确定'?`${now}。能判断的条件不足 2 条，暂不定档；“申报前请确认”里的条件请对照政策原文核对，需要时可以人工咨询。`:unknownStep?`${now}。我还不知道您的${esc(unknownStep.label)}${unknownStep.isRequired?'（这是必备条件）':''}，告诉我后帮您重新计算匹配度。`:step?`${now}，${esc(step.label)}还差 ${step.metric.need-step.metric.have} ${metricUnit(step.metric.unit)}，补齐后${lift?`档位可从${result.level}提到 <b>${next.level}</b>`:'更接近政策要求'}。`:result.pending?`${now}。还有 ${result.pending} 项待补充，补充后更准。`:(()=>{const tbc=result.rows.filter(row=>isScored(row)&&row.status==='tbc').length,ind=result.rows.find(row=>row.key==='industry'&&row.status==='missing');return ind||tbc?`${now}。${ind?'企业行业不在政策支持的行业里，申报前核对。':''}${tbc?`还有 ${tbc} 项政策写得不够明确（需确认），以原文为准。`:''}`:`${now}。条件已基本符合，可以准备申报材料。`;})();
+    const meter=lift?`<div class="interpret-advice-lift" aria-hidden="true"><div class="interpret-advice-numbers"><span>${result.level}</span>${icon('arrow')}<strong>${next.level}</strong></div><div class="interpret-advice-bar"><i style="width:${result.shown}%"></i><i class="is-gain" style="width:${next.shown-result.shown}%"></i></div></div>`:'';
+    return `<aside class="interpret-advice${meter?'':' is-plain'}" aria-label="AI 建议"><div class="interpret-advice-copy"><span class="interpret-advice-tag">${icon('spark')} AI 建议</span><p>${text}</p><small>按现有信息判断，仅供参考，以主管部门审核为准。</small>${feedbackMarkup('diagnosis', policy.id)}</div>${meter}</aside>`;
   }
   function recommendationMarkup(task,policy,rows) {
     if(!task.id)return '';
@@ -1163,19 +1108,11 @@
     if(hasNoTemplate(policy))return {text:'这项政策没有申报模板，按办理指引准备',button:'查看办理指引'};
     return {text:'整理本项政策的申报材料',button:'申报这项政策'};
   }
-  /* 抽屉底部操作栏（12-02 设计稿 figma-1201/07）：左对齐“申报”（蓝底）“关闭”（灰底）。
-     “申报”就是原来的“申报这项政策”；已截止、政策方向没有申报按钮，保留“查看政策原文”。
-     原来的“下一步”说明和“人工咨询”跟在按钮后面。 */
   function interpretFooter(task,policy) {
     const copy=footerCopy(task,policy);
     const consult=copy.consult?'<button type="button" class="text-button" data-action="guidance-service">人工咨询</button>':'';
-    const source=`<a class="text-button" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看政策原文 ${icon('arrow')}</a>`;
-    // 按钮文字按情况写（用户 12-02 定）：申报这项政策 / 先准备材料 / 查看办理指引 / 去准备材料 / 去申报，取自 footerCopy。
-    // 从材料预审打开（from=recheck）时政策已选定：openDrawer / updateInterpretDrawer 按 class="button button-primary" 这段去掉申报按钮。
-    const apply=`<button type="button" class="button button-primary" data-action="interpret-apply" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${esc(copy.button||'申报这项政策')}</button>`;
-    const close='<button type="button" class="button button-secondary fg-close" data-action="match-drawer-close">关闭</button>';
-    const actions=copy.link?`${close}${source}`:`${apply}${close}${consult}`;
-    return `<footer class="interpret-footer"><div class="interpret-footer-actions">${actions}</div><p class="fg-footer-note">${esc(copy.text)}</p></footer>`;
+    const action=copy.link?`<a class="text-button" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看政策原文 ${icon('arrow')}</a>`:`${consult}<button type="button" class="button button-primary" data-action="interpret-apply" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${copy.button} ${icon('arrow')}</button>`;
+    return `<footer class="interpret-footer"><div><span>下一步</span><strong>${copy.text}</strong></div>${copy.link?action:`<div class="interpret-footer-actions">${action}</div>`}</footer>`;
   }
   /* 对照表的“编辑”在现状格里原地改，同一时间只开一行。 */
   let interpretEditKey = '';
@@ -1186,49 +1123,14 @@
     const options=row.metric?'':`<datalist id="interpret-field-options">${fieldOptions(row.key).map(option=>`<option value="${esc(option)}"></option>`).join('')}</datalist>`;
     return `<div class="comparison-edit"><input id="interpret-field" ${attrs} ${field} value="${esc(value??'')}" aria-label="企业${esc(row.label)}">${row.metric?`<span>${esc(row.metric.unit)}</span>`:''}${options}</div>`;
   }
-  /* 逐项对照表（12-02 设计稿 figma-1201/07）：按状态分三组，各一张表，没有条目的组不显示。
-     每行是不是符合还是 comparisonRows 判的，这里只管分组和显示：符合（ready）、不符合（missing）、需确认（tbc），
-     待补充（unknown，企业没填的字段）归到“待确认项”。 */
-  const CMP_GROUPS = [
-    { key: 'met', title: '符合项', states: ['ready'] },
-    { key: 'gap', title: '不符合项', states: ['missing'] },
-    { key: 'tbc', title: '待确认项', states: ['tbc', 'unknown'] },
-  ];
-  const CMP_LABELS = { ready: '符合', missing: '不符合', unknown: '待补充', tbc: '需确认' };
-  const CMP_TIP = `需确认：${STATE_TIPS.需确认}。待补充：${STATE_TIPS.待补充}`;
-  const CMP_ICONS = {
-    met: '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#1aa35b" stroke="none"/><path d="m4.6 8.2 2.2 2.2 4.6-4.8" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    gap: '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#f53f3f" stroke="none"/><path d="m5.4 5.4 5.2 5.2m0-5.2-5.2 5.2" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>',
-    tbc: '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#ff8a00" stroke="none"/><path d="M6.1 6.3a1.9 1.9 0 0 1 3.8.5c0 1.3-1.9 1.5-1.9 2.6M8 11.9v.1" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>',
-  };
-  // 收起状态的分组、收起的申报前确认项：编辑保存后抽屉重绘时保持不变，重新打开抽屉恢复展开。
-  const collapsedCmp = new Set();
-  let confirmCollapsed = false;
-  const CONFIRM_PREVIEW = 2;
-  function comparisonRow(task,policy,row,group) {
-    const editing=interpretEditKey===row.key;
+  function comparisonRow(task,policy,row) {
+    const labels=row.key==='materials'?{ready:'已上传',missing:'待补充',unknown:'待补充'}:{ready:row.exceed?'超过':'达到',missing:'未达到',unknown:'待补充',tbc:'需确认'},editing=interpretEditKey===row.key;
     const attrs=`data-task="${esc(task.id)}" data-policy="${esc(policy.id)}" data-key="${row.key}"`;
-    // 不符合的行在“操作”列给“编辑”；待补充的行在企业信息格给“补充”入口。都走原来的就地编辑（interpret-todo）。
-    const fill=!editing&&row.status==='unknown',blank=row.current==='待补充',edit=`<button type="button" class="text-button fg-edit" data-action="interpret-todo" ${attrs}>`;
-    // 企业没填（待补充）的行，“待补充”三个字本身就是入口；其它待补充行（如区间跨过门槛的）在现状后面加“补充”。
-    const current=editing?comparisonEditor(task,row,attrs):`${blank&&fill?'':esc(row.current)}${fill?`${edit}${blank?'待补充':'补充'}</button>`:''}`;
-    return `<tr data-dimension="${row.key}" data-state="${row.status}"${editing?' class="is-editing"':''}><th scope="row">${row.isRequired ? '<em class="comparison-required">必备</em>' : ''}${esc(row.label)}</th><td>${esc(row.required)}${row.metric?`<small class="interpret-rule-note">${row.metric.unit==='%'?'计算口径':'数量口径'}以政策原文为准</small>`:''}</td><td>${current}</td><td><span class="comparison-state is-${row.status}${row.exceed?' is-advantage':''}">${CMP_LABELS[row.status]}${row.exceed?'<em class="diag-advantage">优势项</em>':''}</span></td>${group==='gap'?`<td class="fg-cmp-op">${editing?'':`${edit}编辑</button>`}</td>`:''}</tr>`;
+    const current=editing?comparisonEditor(task,row,attrs):`${esc(row.current)}<span class="comparison-state is-${row.status}${row.exceed?' is-advantage':''}">${labels[row.status]}${row.key!=='materials'&&STATE_TIPS[labels[row.status]]?helpTip(STATE_TIPS[labels[row.status]]):''}</span>`;
+    return `<tr data-dimension="${row.key}" data-state="${row.status}"${editing?' class="is-editing"':''}><th scope="row">${row.isRequired ? '<em class="comparison-required">必备</em>' : ''}${row.label}</th><td>${esc(row.required)}${row.metric?`<small class="interpret-rule-note">${row.metric.unit==='%'?'计算口径':'数量口径'}以政策原文为准</small>`:''}</td><td>${current}</td></tr>`;
   }
-  // 统计句 + 三张分组表。
-  function comparisonTables(task,policy) {
-    const rows=comparisonRows(task,policy).filter(row=>row.key!=='materials');
-    const groups=CMP_GROUPS.map(group=>rows.filter(row=>group.states.includes(row.status)));
-    const stat=`<p class="fg-cmp-stat">当前企业相关信息有<b class="is-met">${groups[0].length}项</b>符合政策要求，有<b class="is-gap">${groups[1].length}项</b>不符合政策要求，有<b class="is-tbc">${groups[2].length}项</b>需确认</p>`;
-    const tables=CMP_GROUPS.map((group,index)=>{
-      if(!groups[index].length)return '';
-      const open=!collapsedCmp.has(group.key);
-      return `<div class="fg-cmp" data-collapsible data-open="${open}"><button type="button" class="fg-cmp-head" data-action="fg-collapse" data-group="${group.key}" aria-expanded="${open}" aria-controls="cmp-${group.key}">${CMP_ICONS[group.key]}<span>${group.title}</span><i class="fg-chevron" aria-hidden="true"></i></button><div class="fg-cmp-body" id="cmp-${group.key}"><div class="interpret-table-scroll" tabindex="0" role="region" aria-label="${group.title}对照表"><table class="interpret-table fg-table${group.key==='gap'?' has-op':''}"><thead><tr><th scope="col">维度</th><th scope="col">政策要求</th><th scope="col">企业信息</th><th scope="col">状态${group.key==='tbc'?infoTip(CMP_TIP):''}</th>${group.key==='gap'?'<th scope="col">操作</th>':''}</tr></thead><tbody>${groups[index].map(row=>comparisonRow(task,policy,row,group.key)).join('')}</tbody></table></div></div></div>`;
-    }).join('');
-    return stat+tables;
-  }
-  // 选政策时只对照条件；申报材料等选定政策后在“申报材料”里收集，不在详情里出现。
-  // 进入编辑、保存、取消时只重画对照表这一块（分组收起状态保留），抽屉别处不动。
-  const renderComparison = (task,policy) => { const box=document.querySelector('#interpret-compare'); if(box) box.innerHTML=comparisonTables(task,policy); };
+  // 选政策时只对照条件；申报材料等选定政策后在“申报材料”里收集，不在解读里出现。
+  const renderComparison = (task,policy) => { document.querySelector('.interpret-table tbody').innerHTML = comparisonRows(task,policy).filter(row=>row.key!=='materials').map(row=>comparisonRow(task,policy,row)).join(''); };
   const focusComparisonEdit = key => document.querySelector(`[data-action="interpret-todo"][data-key="${key}"]`)?.focus({preventScroll:true});
   function cancelInterpretEdit() {
     const field=document.querySelector('#interpret-field'),key=interpretEditKey;
@@ -1286,36 +1188,15 @@
     const requiredGap = gap.filter(row => row.isRequired), plainGap = gap.filter(row => !row.isRequired);
     if (gap.length) blocks.push(`<div class="diag-block is-gap"><h4>差距</h4><ul>${requiredGap.map(row => `<li class="is-required"><b>必备</b>${esc(row.label)}：${esc(gapText(row))}</li>`).join('')}${plainGap.map(row => `<li>${esc(row.label)}：${esc(gapText(row))}</li>`).join('')}</ul>${requiredGap.length ? '<button type="button" class="text-button" data-action="guidance-service">人工咨询</button>' : ''}</div>`);
     if (todo.length) blocks.push(`<div class="diag-block is-todo"><h4>待补充</h4><ul>${todo.filter(row => row.isRequired).map(row => `<li class="is-required"><b>必备</b>${esc(row.label)}</li>`).join('')}${todo.filter(row => !row.isRequired).map(row => `<li>${esc(row.label)}</li>`).join('')}</ul></div>`);
-    // 申报前请确认：系统判断不了的条件，直接列政策原文那句话，由企业自己对照确认（12-02 明确）。
-    const confirmText = row => row.metric ? `${row.label}：${row.required}` : String(row.required || row.label).replace(/（以原文为准）$/, '');
-    if (tbcRows.length) blocks.push(`<div class="diag-block is-confirm"><h4>申报前请确认</h4><p class="diag-hint">系统判断不了，请对照政策原文自行确认</p><ul>${tbcRows.map(row => `<li>${esc(confirmText(row))}</li>`).join('')}</ul></div>`);
+    if (tbcRows.length) blocks.push(`<div class="diag-block is-confirm"><h4>申报前请确认</h4><ul>${tbcRows.map(row => `<li>${esc(row.label)}${row.current && row.current !== '按政策原文核对' ? `<small>${esc(row.current)}</small>` : ''}</li>`).join('')}</ul></div>`);
     return blocks.length ? `<div class="interpret-diagnosis">${blocks.join('')}</div>` : '';
   }
-  /* 申报前确认项：政策原文里平台核对不了、要企业自己对照的资格条件（清单里 kind=condition 的条目）；
-     旧政策没有清单时用 conditions。 */
-  function confirmItems(policy) {
-    const conds=(policy.application?.checklist||[]).filter(item=>item.kind==='condition');
-    return (conds.length?conds:policy.application?.checklist?[]:policy.conditions).map(item=>typeof item==='string'?item:[item.require||item.label,item.note].filter(Boolean).join('，'));
-  }
-  /* 政策概况卡（12-02 设计稿 figma-1201/07）：标题、匹配度、摘要（白话解读）、地区标签、四项概况、申报前确认项（可收起）。 */
-  function overviewCard(task, policy, result) {
-    const status=statusOf(policy), open=!confirmCollapsed, confirm=confirmItems(policy);
-    const facts=[
-      ['政策类型',esc(policy.supportType)],['适用地区',esc(policy.region)],
-      ['申报时间',confOf(policy,'applicationEnd')==='low'?officialNote(policy,'见政策原文'):esc(windowText(policy)),confTag(confOf(policy,'applicationEnd'),policy)],
-      ['发布机构',esc(policy.agency)],
-    ];
-    const statusTag=cardTag({ open:'', notice: ongoing(policy)?'按纳税期常态办理':'政策方向', closed:'已截止' }[status],'status');
-    return `<section class="interpret-overview fg-overview"><div class="fg-overview-head"><h3><a class="interpret-title" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(policy.title)}</a></h3><div class="interpret-score-result">${gradeBlock(result)}</div></div>${sim('interpretFail') ? '' : `<p class="interpret-summary">${esc(policy.summary)}</p>`}<p class="match-policy-tags">${cardHint(task,policy)}${statusTag}${cardTag(policy.region)}</p><dl class="interpret-facts fg-facts">${facts.map(([label,value,tag=''])=>`<div><dt>${label}</dt><dd>${value}${tag}</dd></div>`).join('')}</dl>${confirm.length?`<div class="fg-confirm" data-collapsible data-open="${open}"><h4>申报前确认项</h4><ul>${confirm.map(text=>`<li>${esc(text)}</li>`).join('')}</ul>${confirm.length>CONFIRM_PREVIEW?`<button type="button" class="fg-collapse" data-action="fg-collapse" aria-expanded="${open}"><span class="fg-collapse-label">${open?'收起':'展开'}</span><i class="fg-chevron" aria-hidden="true"></i></button>`:''}</div>`:''}</section>`;
-  }
-  /* 详情抽屉内容（12-02 设计稿 figma-1201/07），从上到下：AI 建议 → 政策概况 → 逐项对照表 →
-     原有其余模块（差距诊断四块、区间追问、材料补充位、申报时间说明、服务推荐、免责声明、点赞点踩）。 */
   function interpretCard(task, policy) {
-    const result=policyScore(task,policy),rows=result?.rows||comparisonRows(task,policy);
-    // 满足 X/N 条：和差距诊断同一口径（计分条件 + 申报前请确认），地区、行业属于准入筛选不计入。
-    const conds=rows.filter(row=>isScored(row)||row.status==='tbc'),metCount=conds.filter(row=>isScored(row)&&row.status==='ready').length,diagnosis=diagnosisBlocks(task, policy, rows);
-    const head=(id,title,meta='')=>`<div class="fg-h-row"><h3 class="fg-h" id="${id}">${title}</h3>${meta}</div>`;
-    return `<div class="policy-review">${adviceMarkup(policy,result)}${overviewCard(task,policy,result)}<section class="interpret-comparison" aria-labelledby="comparison-title">${head('comparison-title','逐项对照表')}<div id="interpret-compare">${comparisonTables(task,policy)}</div>${rangeAskInline(task,policy)}<div id="interpret-supplement" aria-live="polite"></div>${policy.applicationTimeNote?`<p class="interpret-time-note">${esc(policy.applicationTimeNote)}</p>`:''}</section>${diagnosis?`<section class="interpret-more" aria-label="差距诊断">${head('diagnosis-title','差距诊断',conds.length?`<p class="fg-h-meta">满足 <b>${metCount}</b>/${conds.length} 条</p>`:'')}${diagnosis}</section>`:''}${interpretServices(task,policy,result)}${recommendationMarkup(task,policy,rows)}<p class="interpret-disclaimer">本产品仅提供信息检索、解读与申报指引，不构成申报或权益承诺，最终以政府官方平台审核为准。</p>${feedbackMarkup('interpret', policy.id)}</div>`;
+    const result=policyScore(task,policy),rows=result?.rows||comparisonRows(task,policy),materials=rows.find(row=>row.key==='materials');
+    // 满足 X/N 条：和下方诊断卡同一口径（计分条件 + 申报前请确认），地区、行业属于准入筛选不计入。
+    const conds=rows.filter(row=>isScored(row)||row.status==='tbc'),metCount=conds.filter(row=>isScored(row)&&row.status==='ready').length;
+    const facts=[['政策类型',esc(policy.supportType)],['适用地区',esc(policy.region)],['申报时间',confOf(policy,'applicationEnd')==='low'?officialNote(policy,'见政策原文'):esc(windowText(policy)),confTag(confOf(policy,'applicationEnd'),policy)],...(policy.subsidy?[['扶持金额',esc(`${policy.subsidy.prefix||''}${policy.subsidy.value}${policy.subsidy.unit}`),confTag(confOf(policy,'subsidy'),policy)]]:[]),['发布机构',esc(policy.agency)]];
+    return `<div class="policy-review"><section class="interpret-overview"><div class="interpret-eyebrow">01 / 了解政策</div><h3><a class="interpret-title" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(policy.title)} ${icon('arrow')}</a></h3>${sim('interpretFail') ? '' : `<p class="interpret-summary">${esc(policy.summary)}</p>`}<div class="interpret-summary-grid"><dl class="interpret-facts">${facts.map(([label,value,tag=''])=>`<div><dt>${label}</dt><dd>${value}${tag}</dd></div>`).join('')}</dl><div class="interpret-score-result"><span>匹配度</span><strong data-total-score="${result?.score??''}">${result?result.level:'—'}</strong><div>满足 <b>${metCount}</b>/${conds.length} 条</div>${suggestPause(result, policy) ? pauseTag : ''}${(t=>t?`<small>${t}</small>`:'')({ open: '', notice: ongoing(policy) ? '按纳税期常态办理，不是集中申报' : '政策方向，暂无统一申报窗口', closed: '本期已截止，无法申报' }[statusOf(policy)])}</div></div></section><section class="interpret-comparison" aria-labelledby="comparison-title"><div class="interpret-section-heading"><span>02</span><div><h3 id="comparison-title">诊断与逐项对照</h3><p>匹配度怎么来的、差什么、补什么，逐项核对企业现状是否符合政策要求。</p></div></div>${diagnosisBlocks(task, policy, rows)}<div class="interpret-table-scroll" tabindex="0" role="region" aria-label="政策条件对照表"><table class="interpret-table"><thead><tr><th scope="col">对照维度</th><th scope="col">政策要求</th><th scope="col">企业现状</th></tr></thead><tbody>${rows.filter(row=>row.key!=='materials').map(row=>comparisonRow(task,policy,row)).join('')}</tbody></table></div>${rangeAskInline(task,policy)}<div id="interpret-supplement" aria-live="polite"></div>${policy.applicationTimeNote?`<p class="interpret-time-note">${esc(policy.applicationTimeNote)}</p>`:''}</section>${adviceMarkup(policy,result)}${interpretServices(task,policy,result)}${recommendationMarkup(task,policy,rows)}<p class="interpret-disclaimer">本产品仅提供信息检索、解读与申报指引，不构成申报或权益承诺，最终以政府官方平台审核为准。</p>${feedbackMarkup('interpret', policy.id)}</div>`;
   }
 
   function updateInterpretDrawer(task,policy) {
@@ -1362,6 +1243,7 @@
     closeDrawer();
     resetPick();
     Object.assign(guest, { policyId: '', messages: [], applying: false });
+    Object.assign(homeIntake, { open: false, answers: {}, shown: 1 });
   }
 
   function handleGuest(action, target) {
@@ -1383,33 +1265,17 @@
 
   function portraitField(task, question) {
     const answers = answersOf(task);
-    // 企业类型和问题面板同一口径（entityType 优先，兼容旧的 type，再是企业接口带出的）。
-    const current = question.key === 'entityType' ? askValue(task, 'entityType') : question.key === 'region' ? answers.region || task.company.region : question.key === 'industry' ? answers.industry || task.company.industry : answers[question.key];
+    const current = question.key === 'region' ? answers.region || task.company.region : question.key === 'industry' ? answers.industry || task.company.industry : answers[question.key];
     if (question.type === 'number') return `<input id="portrait-${question.key}" type="number" min="0" max="10000000" step="0.1" data-portrait-field="${question.key}" value="${esc(current ?? '')}" aria-label="${esc(question.label)}（${esc(question.unit || '')}）">`;
     const options = [...(question.options || []), ...(current && !question.options?.includes(current) ? [current] : [])];
-    return `<select id="portrait-${question.key}" class="fg-select" data-portrait-field="${question.key}"><option value="">待补充</option>${options.map(option => `<option value="${esc(option)}"${option === current ? ' selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
+    return `<select id="portrait-${question.key}" data-portrait-field="${question.key}"><option value="">待补充</option>${options.map(option => `<option value="${esc(option)}"${option === current ? ' selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
   }
 
   function portraitEditor(task) {
-    // 行的顺序和右侧画像一致。地区、行业来自企业接口，接口不对或没有时用户在这里改；
-    // 企业类型、成长阶段和选项类字段用下拉框（fg-select），数值字段直接填数字（12-02 设计稿 figma-1201/03）。
-    const facts = [
-      { key: 'region', label: '所在地区', options: fieldOptions('region') },
-      { key: 'entityType', label: '主体类型', options: ENTITY_TYPES },
-      { key: 'stage', label: '成长阶段', options: STAGES },
-      { key: 'industry', label: '所属行业', options: fieldOptions('industry') },
-      { key: 'staff', label: '员工人数', options: keyFieldOptions.staff.options },
-    ];
+    // 地区、行业来自企业接口，接口不对或没有时用户在这里改；数值字段直接填数字。
+    const facts = [{ key: 'region', label: '所在地区', options: fieldOptions('region') }, { key: 'industry', label: '所属行业', options: fieldOptions('industry') }, { key: 'staff', label: '员工人数', options: keyFieldOptions.staff.options }];
     const rows = [...facts, ...questions].map(question => `<div><label for="portrait-${question.key}">${esc(question.label)}</label>${portraitField(task, question)}</div>`).join('');
     return `<div class="workspace-portrait is-editing"><div><label for="portrait-name">企业名称</label><input id="portrait-name" type="text" maxlength="300" autocomplete="organization" value="${esc(task.company.name)}"></div>${rows}</div><div class="workspace-portrait-actions"><button type="button" class="text-button" data-action="portrait-cancel" data-task="${esc(task.id)}">取消</button><button type="button" class="button button-primary" data-action="portrait-save" data-task="${esc(task.id)}">保存</button></div>`;
-  }
-
-  /* 画像保存后的重新匹配（12-02 设计稿 figma-1201/04）：和 startMatch 同一套动画，引导语换成“企业画像信息变更成功，正在为您重新匹配”，
-     结束后结果按新的画像刷新；不跳页，用户在哪一步就留在哪一步。 */
-  function rematch(task) {
-    window.clearTimeout(state.timer);
-    Object.assign(state, { taskId: task.id, phase: reducedMotion() ? 'result' : 'running', stage: 0, timer: 0, rematch: true });
-    if (state.phase === 'running') state.timer = window.setTimeout(advance, stageDelay);
   }
 
   function savePortrait(task) {
@@ -1423,13 +1289,10 @@
     const title = task.title === `${task.company.name} · 政策申报` ? `${name} · 政策申报` : task.title;
     const intake = { ...(task.intake || { stage: 'ready', files: [] }), answers };
     if (!S().updateTask(task.id, { title, intake, company: changed ? { name, ...apiProfile(name) } : { name }, ...(changed ? { steps: { ...resetSteps, profile: false } } : {}) })) { window.PolicyUI.toast('未能保存，请重试。'); return; }
-    const saved = S().getTask(task.id);
     S().confirmWork(task.id, 'profile');
     portraitEditTask = '';
-    // 已经匹配过（信息收集已发送）的才重新匹配；还在问 4 项时只保存，问题面板和画像卡按新值显示。
-    if (saved.intake?.stage === 'ready') rematch(saved);
     window.PolicyUI.refresh();
-    window.PolicyUI.toast('保存成功', 'success');
+    window.PolicyUI.toast(changed && task.steps.match ? '已保存，企业信息有变化，请重新确认政策。' : '已保存。');
   }
 
   /* 上传资料回显时打码：只改显示，存的原文和下载的 Word 不变。 */
@@ -1655,129 +1518,44 @@
   }
 
   function uploadsMarkup(task, work) {
-    // 上传资料面板打开时（12-02 设计稿 figma-1201/08b）：传到某项材料里的图片已经在面板里显示缩略图，对话里不再重复。
-    const panel = uploadContext(task, work);
-    const items = (mosaics.get(task?.id || '') || []).filter(item => (!item.work || item.work === work) && !(panel && item.sourceId));
+    const items = (mosaics.get(task?.id || '') || []).filter(item => !item.work || item.work === work);
     return items.map(item => `<div class="chat-message-row is-user"><span class="chat-message-avatar chat-message-user-avatar" aria-hidden="true">企</span><div class="chat-message-body"><figure class="chat-upload-mosaic"><img src="${esc(item.url)}" alt="${esc(item.name)}，已打码"><figcaption>${esc(item.name)} · 已打码</figcaption></figure></div></div>`).join('');
   }
 
-  /* ---------- 上传资料面板（12-02 设计稿 figma-1201/08、08b、09）----------
-     整理申报材料：材料块放在输入框卡上部（和输入框同一张白卡），对话里只留一句引导和状态行“正在询问用户”。
-     上传、AI 生成、删除、查看抽屉都沿用原来的入口（data-source-upload / data-source-generate / material-delete / material-review），
-     这里只换外观；样式在 figma.css“上传资料”一节。 */
-  // 收起的材料块（`${taskId}:${sourceId}`），只存在当前页面。
-  const collapsedUploads = new Set();
-  const UPLOAD_DOC_ACCEPT = '.doc,.docx,.txt,.md,.htm,.html,.pdf,.jpg,.jpeg,.png', UPLOAD_MEDIA_ACCEPT = '.jpg,.jpeg,.png,.mp4,.mov';
-  // ⓘ 里的话：只说要做什么。
-  const UPLOAD_TIPS = {
-    upload: '上传写好的完整文件，Word、PDF、文本、图片都可以；传后我会对照政策要求做预审。',
-    media: '上传照片或视频（JPG、PNG、MP4、MOV），内容需要人工核对。',
-    generate: '把企业现有资料多选几份传上来，AI 按政策要求提取相关内容，整理成这份材料的初稿；没写到的会标成待补充。',
-    bulk: '一次选多份文件，AI 按文件名对应到各项材料；对不上的会请您选择。',
-  };
-  /* 面板什么时候出现：整理申报材料里选好政策、核对完条件之后，和 chat.js 原来材料气泡（prepMarkup）的条件一致。
-     没有模板的政策不生成初稿、直接去办理指引；入口 2 的条件核对卡期间还没有材料；清单里没有材料项也不出现。 */
-  function uploadContext(task, work) {
-    if (work !== 'assembly' || !task?.steps?.match || !task.steps.diagnosis) return null;
-    const policy = publicPolicies().find(item => item.id === task.policyId);
-    if (!policy || hasNoTemplate(policy) || (task.entry === 'assembly' && task.intake?.stage === 'policy-check')) return null;
-    const materials = task.requirements.filter(item => item.kind === 'material');
-    if (!materials.length) return null;
-    return { policy, materials, required: materials.filter(item => item.required !== false), optional: materials.filter(item => item.required === false) };
+  /* ---------- 首页：填完名称原地展开，确定或跳过后才建项目 ---------- */
+  const homeIntake = { open: false, answers: {}, shown: 1 };
+  const openHomeIntake = () => { homeIntake.open = true; };
+
+  // 首页确认卡：6 个选填问题分步出现，答完一步露出下一步；不填也能直接确定。
+  // 研发费用和纳税总额同一行。
+  const HOME_STEPS = [['revenue'], ['staff'], ['rdFee', 'tax'], ['rdShare'], ['profit']];
+  const HOME_ASKS = HOME_STEPS.flat();
+  const HOME_LABELS = { revenue: '营业收入', staff: '员工人数', rdFee: '研发费用', rdShare: '研发人员占比', profit: '利润总额', tax: '纳税总额' };
+  const homeLeft = answers => HOME_ASKS.filter(key => !answers[key]).length;
+  const homeHint = answers => homeLeft(answers) ? `再填 ${homeLeft(answers)} 项，匹配更准` : '已填完，可以开始匹配';
+  function homeControl(key) {
+    const a = homeIntake.answers, def = questions.find(question => question.key === key);
+    if (def?.type === 'number') return `<span class="home-optional-num"><input type="number" name="${key}" min="0" step="any" inputmode="decimal" aria-label="${HOME_LABELS[key]}" value="${esc(a[key] || '')}"><em>${esc(def.unit)}</em></span>`;
+    const options = def ? def.options : keyFieldOptions[key].options;
+    return `<div class="home-optional-chips">${options.map(option => `<label class="match-option"><input type="radio" name="${key}" value="${esc(option)}"${a[key] === option ? ' checked' : ''}><span>${esc(option)}</span></label>`).join('')}</div>`;
   }
-  // 这份材料在政策清单里的要求（说明、预审要点、是否只能上传、是否照片视频）。原文没列清单的常用资料没有这一项。
-  const uploadSpec = sourceId => {
-    const policy = publicPolicies().find(entry => (sourceId || '').startsWith(`${entry.id}-`));
-    return policy?.application?.checklist.find(entry => `${policy.id}-${entry.id}` === sourceId);
-  };
-  /* 对话里的引导：用户消息（整理申报材料 + 企业名）→ “正在处理” → 对照结果（入口 2 才有）→ 一句引导 → “正在询问用户”。
-     官方模板链接、模板暂未收录、原文没列清单这三种说明跟在引导语下面；其余情况只有引导语（同设计稿）。 */
-  function uploadTurn(task, lead = '') {
-    const ctx = uploadContext(task, 'assembly');
-    if (!ctx) return '';
-    const app = ctx.policy.application;
-    const templates = (app?.templates || []).filter(item => /\.(zip|docx?|pdf)(?:[?#]|$)/i.test(item.url));
-    const extra = !app || app.templateStatus === 'missing' || templates.length ? applicationIntro(task) : '';
-    // 括号里写必填、选填各几份；哪一类没有就不写（比如只有 1 份必填时是“（1份必填文件）”）。
-    const parts = [ctx.required.length ? `${ctx.required.length}份必填文件` : '', ctx.optional.length ? `${ctx.optional.length}份选填文件` : ''].filter(Boolean).join('，');
-    const text = `根据匹配的政策需要上传 ${ctx.materials.length} 个文件。麻烦您上传相关文件（${parts}），之后我来审核文件的匹配度。`;
-    return `<div class="fg-turn chat-prep-row fg-upload">${task.entry === 'assembly' ? '' : userBubble(task.company.name, 'assembly')}${processMarkup(false)}${lead ? assistantBubble('', lead) : ''}${assistantBubble(text, extra, 'assembly')}${statusMarkup('正在询问用户')}</div>`;
+  function homeStepMarkup([first, ...rest], index) {
+    const extra = rest.map(key => `<span class="home-optional-pair"><span class="home-optional-label">${HOME_LABELS[key]}</span>${homeControl(key)}</span>`).join('');
+    return `<div class="home-step${index === homeIntake.shown - 1 && index ? ' is-new' : ''}" data-home-step="${index}"${index >= homeIntake.shown ? ' hidden' : ''}><span class="home-optional-label">${HOME_LABELS[first]}</span><div class="home-optional-row">${homeControl(first)}${extra}</div></div>`;
   }
-  // 文件图标：按扩展名分 PDF / Word / 文本 / 表格 / 图片视频（颜色见样式），类型写在图标里。
-  const FILE_KINDS = { pdf: 'pdf', doc: 'doc', docx: 'doc', txt: 'txt', md: 'txt', htm: 'txt', html: 'txt', xls: 'xls', xlsx: 'xls', jpg: 'img', jpeg: 'img', png: 'img', mp4: 'video', mov: 'video' };
-  const fileKind = name => FILE_KINDS[/\.([a-z0-9]+)$/i.exec(String(name || ''))?.[1]?.toLowerCase() || ''] || 'file';
-  function fileIcon(name, type = '') {
-    const kind = type === 'generated' ? 'doc' : fileKind(name);
-    const word = { pdf: 'PDF', doc: 'DOC', txt: 'TXT', xls: 'XLS', img: 'IMG', video: 'VID', file: 'FILE' }[kind];
-    return `<svg class="fg-up-file-icon is-${kind}" viewBox="0 0 28 28" width="28" height="28" aria-hidden="true" focusable="false"><path d="M6.8 2.5h9.7L23 8.9v15.6a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3.5a1 1 0 0 1 .8-1Z" fill="#fff" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M16.5 2.5V9H23" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><text x="14" y="21.5" text-anchor="middle">${word}</text></svg>`;
+  function homeIntakeMarkup() {
+    if (!homeIntake.open) return '';
+    return `<div class="start-intake" data-home-intake><div class="home-optional-grid">${HOME_STEPS.map(homeStepMarkup).join('')}</div><div class="intake-foot"><p class="home-optional-skip" data-home-hint>${homeHint(homeIntake.answers)}</p><div class="intake-foot-actions"><button type="button" class="button button-primary" data-action="home-intake-finish">确定 ${icon('arrow')}</button></div></div></div>`;
   }
-  // 大小按设计稿写成“424.05 KB”：统一用 KB、两位小数。刷新页面后原文件不在了，就不显示大小。
-  const fileSizeText = size => Number.isFinite(size) && size > 0 ? `${(size / 1024).toFixed(2)} KB` : '';
-  /* 文件卡：图标 + 文件名 + 大小（AI 生成的写“AI 已生成”）+ 右侧删除图标；点文件名打开预审抽屉（预审清单、AI 建议）。
-     读不出文字（设计稿 figma-1201/09）：边框变红，文件名下面红字“请重新上传”；
-     被内容安全拦截（模拟开关）：标签“未通过审核”。 */
-  function uploadFile(task, item, source, attrs, state = '', extra = '') {
-    const name = source.fileName || `${item.label}.doc`;
-    const size = fileSizeText(window.PolicyMaterials?.keptFile?.(task.id, source.id)?.size);
-    const note = state === 'blocked' ? '<span class="blocked-tag">未通过审核</span>'
-      : state === 'unreadable' ? '<span class="fg-up-file-note is-error">请重新上传</span>'
-      : size ? `<span class="fg-up-file-note">${size}</span>`
-      : source.type === 'generated' ? '<span class="fg-up-file-note">AI 已生成</span>' : '';
-    return `<div class="fg-up-file${state === 'unreadable' ? ' is-error' : ''}${extra ? ` ${extra}` : ''}"><button type="button" class="fg-up-file-open" data-action="material-review" ${attrs} title="查看预审清单和 AI 建议">${fileIcon(name, source.type)}<span class="fg-up-file-text"><strong title="${esc(name)}">${esc(name)}</strong>${note}</span></button><button type="button" class="fg-up-file-remove" data-action="material-delete" ${attrs} aria-label="删除${esc(name)}" title="删除">${icon('trash')}</button></div>`;
-  }
-  /* 一份材料一块：必填 / 选填标签 + 材料名 + ⓘ（悬停看要求）+ 右上角 ×（收起）；说明；上传区。
-     必填材料两个入口并排：上传这份材料 / 上传多个文件 AI 自动提取、整理；选填材料一排 80×80 的缩略图或上传按钮。 */
-  function uploadCard(task, item, index = -1) {
-    const E = esc, sid = item.sourceId || item.id, label = item.label;
-    const attrs = `data-task="${E(task.id)}" data-source="${E(sid)}"`;
-    const spec = uploadSpec(sid), media = Boolean(spec?.media), uploadOnly = media || Boolean(spec?.uploadOnly);
-    const accept = media ? UPLOAD_MEDIA_ACCEPT : UPLOAD_DOC_ACCEPT;
-    const required = item.required !== false;
-    const source = task.sources.find(entry => entry.id === sid);
-    const provided = Boolean(source?.provided);
-    const state = !source ? '' : !provided && isSourceBlocked(task.id, sid) ? 'blocked' : provided && !media && reviewMaterial(task, source).unreadable ? 'unreadable' : provided ? 'ready' : '';
-    const count = window.PolicyMaterials?.generatingCount?.(task.id, sid) || 0;
-    const collapsed = collapsedUploads.has(`${task.id}:${sid}`);
-    // ⓘ：政策对这份材料的要求。有预审要点的写“说明 + 预审会检查什么”，没有的说明必传 / 选填的意思。
-    const tip = spec?.expects?.length ? [spec.note, `预审会检查是否写到：${spec.expects.join('、')}`].filter(Boolean).join('；') : required ? '必传文件：必传文件都传齐后才能进行下一步' : '选填文件：不传也能进行下一步';
-    const head = `<header class="fg-up-head"><span class="fg-up-tag is-${required ? 'required' : 'optional'}">${required ? '必填' : '选填'}</span><h4 class="fg-up-title">${required ? `材料${index + 1}：` : ''}${E(label)}</h4>${infoTip(tip)}<button type="button" class="fg-up-fold" data-action="upload-fold" ${attrs} data-label="${E(label)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? '展开' : '收起'}${E(label)}" title="${collapsed ? '展开' : '收起'}"><span class="fg-up-fold-open">展开${icon('chevron')}</span><span class="fg-up-fold-close">${icon('close')}</span></button></header>`;
-    // 80×80 上传按钮：中间“＋”和“上传”；input 铺满按钮（透明），点哪里都能选文件。
-    const tile = (inputAttrs, extra = '') => `<label class="fg-up-tile${extra ? ` ${extra}` : ''}"><input type="file" ${inputAttrs} accept="${accept}"><span class="fg-up-plus" aria-hidden="true">${icon('plus')}</span><span class="fg-up-tile-text">上传</span></label>`;
-    const uploadTile = extra => tile(`data-source-upload ${attrs} aria-label="上传${E(label)}"`, extra);
-    const leftEntry = inner => `<div class="fg-up-entry"><p class="fg-up-entry-title"><span>上传${E(label)}</span>${infoTip(media ? UPLOAD_TIPS.media : UPLOAD_TIPS.upload)}</p>${inner}</div>`;
-    // 必填材料的第二个入口：能 AI 生成的沿用“智能生成 / 批量提取”；证照、盖章件、照片视频这类只能上传的，改成一次传多个文件、自动对应。
-    const second = uploadOnly
-      ? { title: '上传多个文件AI自动识别', tip: UPLOAD_TIPS.bulk, tile: tile(`multiple data-bulk-upload ${attrs} aria-label="一次上传多个文件，自动对应到材料"`) }
-      : { title: '上传多个文件AI自动提取、整理', tip: UPLOAD_TIPS.generate, tile: tile(`multiple data-source-generate ${attrs} aria-label="批量选择零散资料，AI 生成${E(label)}"`) };
-    const secondEntry = `<div class="fg-up-entry"><p class="fg-up-entry-title"><span>${second.title}</span>${infoTip(second.tip)}</p>${second.tile}</div>`;
-    const alert = `<div class="fg-up-alert" role="alert">${state === 'blocked' ? '内容未通过安全审核，未做解析，也不会用于申报材料。' : '您上传的文件无法读取相关文字，请重新核对并上传。'}</div>`;
-    let body = '';
-    if (count) body = `<div class="prep-busy fg-up-busy" role="status"><span class="prep-spinner" aria-hidden="true"></span><div><strong>AI 正在生成《${E(label)}》</strong><small>正在从 ${count} 份资料里提取内容</small></div></div>`;
-    else if (state === 'blocked' || state === 'unreadable') {
-      // 有问题的文件：文件卡 + 下面一个“+ 上传”虚线按钮直接重传；必填材料的第二个入口照常留着（设计稿 figma-1201/09）。
-      const file = uploadFile(task, item, source, attrs, state);
-      body = required ? `${alert}<div class="fg-up-entries">${leftEntry(`${file}${uploadTile('is-wide')}`)}${secondEntry}</div>` : `${alert}<div class="fg-up-row">${file}${uploadTile()}</div>`;
-    } else if (state === 'ready') {
-      // 图片类显示 80×80 缩略图（打码），右上角黑色圆形 × 删除；视频、文档用文件卡，必填材料的文件卡占左边一半（设计稿 figma-1201/08b）。
-      const thumb = media && (mosaics.get(task.id) || []).filter(entry => entry.sourceId === sid).at(-1);
-      body = thumb
-        ? `<div class="fg-up-row"><figure class="fg-up-thumb"><img src="${esc(thumb.url)}" alt="${esc(thumb.name)}，已打码"><button type="button" class="fg-up-thumb-remove" data-action="material-delete" ${attrs} aria-label="删除${esc(thumb.name)}" title="删除">${icon('close')}</button></figure></div>`
-        : uploadFile(task, item, source, attrs, '', required ? 'is-half' : '');
-    } else body = required ? `<div class="fg-up-entries">${leftEntry(uploadTile())}${secondEntry}</div>` : `<div class="fg-up-row">${uploadTile()}</div>`;
-    return `<article class="fg-up-card${required ? ' is-required' : ' is-optional'}${collapsed ? ' is-collapsed' : ''}" data-source="${E(sid)}" data-status="${state === 'ready' ? 'ready' : 'missing'}">${head}<div class="fg-up-body">${spec?.note ? `<p class="fg-up-note">${E(spec.note)}</p>` : ''}${body}</div></article>`;
-  }
-  function uploadPanel(task, work = 'assembly') {
-    const ctx = uploadContext(task, work);
-    if (!ctx) return '';
-    const id = esc(task.id), waiting = unmatchedFiles.get(task.id) || [];
-    // 一次传多个文件时没对上材料的文件：让用户选分别是哪一项（和办理指引的核对卡共用 check-assign）。
-    const assign = waiting.length ? `<div class="check-assign fg-up-assign"><p>这 ${waiting.length} 个文件没对上材料，选一下分别是哪一项：</p>${waiting.map((file, index) => `<label class="check-assign-row"><span title="${esc(file.name)}">${esc(file.name)}</span><select data-assign-file="${index}" aria-label="${esc(file.name)}是哪项材料"><option value="">选一项</option>${ctx.materials.map(item => `<option value="${esc(item.sourceId || item.id)}">${esc(item.label)}</option>`).join('')}<option value="__none">不属于清单，不用上传</option></select></label>`).join('')}<div class="fg-up-assign-actions"><button type="button" class="button button-primary" data-action="check-assign" data-task="${id}">确定</button></div></div>` : '';
-    const ready = ctx.required.filter(item => task.sources.some(source => source.id === (item.sourceId || item.id) && source.provided)).length;
-    return `<div class="fg-up" data-panel data-upload-panel data-task="${id}" data-ready="${ready}" data-total="${ctx.required.length}">${assign}${ctx.required.map((item, index) => uploadCard(task, item, index)).join('')}${ctx.optional.map(item => uploadCard(task, item)).join('')}</div>`;
+  // 答了第 n 步就露出第 n+1 步；已露出的不再收起。
+  function homeRevealNext(home, key) {
+    const step = HOME_STEPS.findIndex(keys => keys.includes(key));
+    if (step < 0 || step + 2 <= homeIntake.shown) return;
+    homeIntake.shown = Math.min(HOME_STEPS.length, step + 2);
+    const next = home.querySelector(`[data-home-step="${homeIntake.shown - 1}"]`);
+    if (next) { next.hidden = false; next.classList.add('is-new'); }
   }
 
-  /* ---------- 首页和入口页：填完名称建项目 ----------
-     12-02 设计稿（figma-1201/01、02）：首页只填企业名称，提交后进对话页问 4 项（askPanel）；旧的首页选填确认卡（HOME_STEPS 等）已删。 */
   /* 首页和 3 个入口的表单一致（手册第 2 节）：只问企业名称。
      所在地区、所属行业先从企业接口取；接口没有时，匹配后按需追问。 */
   function regionField(answers) {
@@ -1792,12 +1570,12 @@
     const input = document.querySelector('#start-company-name');
     const name = input?.value.trim();
     if (!name) { window.PolicyUI.toast('请填写企业名称。'); input?.focus(); return; }
-    if (companyMissing(name)) { showNameError(input, name); return; }
     const work = document.querySelector('#company-start-form')?.dataset.work || 'match';
-    const task = S().createTask({ title: `${name} · 政策申报`, request: `为${name}查找适用政策并准备申报材料。`, company: { name, ...apiProfile(name) }, ...(work === 'assembly' ? { policyId: 'no-policy' } : {}), intake: { stage: 'fields', answers: {}, files: [] } });
+    const task = S().createTask({ title: `${name} · 政策申报`, request: `为${name}查找适用政策并准备申报材料。`, company: { name, ...apiProfile(name) }, ...(work === 'assembly' ? { policyId: 'no-policy' } : {}), intake: { stage: 'fields', answers: { ...homeIntake.answers }, files: [] } });
     if (!task) { window.PolicyUI.toast('未能创建，请重试。'); return; }
+    Object.assign(homeIntake, { open: false, answers: {}, shown: 1 });
     window.PolicyUI.clearCompanyDraft();
-    // 找政策：进入对话后先问 4 项（问题面板），发送才开始匹配；其余入口直接进对应步骤。
+    // V2.2：只有一个“确定”，字段都不是必填；点了先核对画像再匹配。
     if (work === 'match') { askConfirm(task); return; }
     setIntake(task, { stage: 'ready' });
     S().confirmWork(task.id, 'profile');
@@ -1816,36 +1594,16 @@
     if (hint) hint.textContent = hintText(answers);
   }
 
-  /* ---------- 匹配动画（12-02 设计稿 figma-1201/02、05）---------- */
-  /* 消息上方一行“正在处理 / 处理完成”和一条虚线。 */
-  const processMarkup = done => `<div class="fg-process"><p class="fg-process-title">${done ? '处理完成' : '正在处理'}</p><div class="fg-process-line"></div></div>`;
-  /* 状态行：转圈图标 + 一句状态。 */
-  const statusMarkup = text => `<p class="fg-status" role="status"><img src="assets/figma/shell/loading.svg" alt="" width="16" height="16">${esc(text)}</p>`;
-  /* 清单项后面的状态图标：完成绿色对勾、不满足红色叉、进行中灰色转圈。三项都画出来，按 data-state 显示其中一个。 */
-  const STEP_ICONS = {
-    done: '<svg class="fg-step-icon is-done" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#2ba471"/><path d="m4.6 8.2 2.2 2.2 4.6-4.8" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    unmet: '<svg class="fg-step-icon is-unmet" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#f53f3f"/><path d="m5.4 5.4 5.2 5.2m0-5.2-5.2 5.2" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>',
-    doing: '<img class="fg-step-icon is-doing" src="assets/figma/shell/loading.svg" alt="" width="16" height="16">',
-  };
-  const STEP_STATES = { done: '已完成', unmet: '不满足', doing: '进行中' };
-  /* 清单用现有匹配阶段（groups），最后一项固定是“比对政策库”。 */
-  const matchStages = () => [...groups.map(group => ({ title: group.title, keys: group.keys })), { title: '比对政策库', keys: [] }];
-  /* 企业已填的条件里，按正在比对的全部政策算，明确“未达到”政策要求的字段。 */
-  const unmetKeys = task => new Set(matchPolicies(factsOf(task)).flatMap(item => policyMetrics(task, item.policy)).filter(metric => metric.status === 'missing').map(metric => metric.field));
-  /* 清单项状态：还没走到的转圈；走过的打勾；其中有用企业已填的条件判定“未达到”的，打叉（不满足）。 */
-  function stageState(index, task) {
-    if (index >= state.stage) return 'doing';
-    const unmet = unmetKeys(task);
-    return (matchStages()[index]?.keys || []).some(key => unmet.has(key)) ? 'unmet' : 'done';
+  /* ---------- 解析动画 ---------- */
+  function stageRows(group, answers) {
+    return group.keys.map(key => `<div class="match-row"><span>${esc(labelOf(key))}</span><strong>${esc(answers[key] || '未填写')}</strong></div>`).join('');
   }
+
   function runningMarkup(task) {
-    // 画像保存后的重新匹配换一句引导语（figma-1201/04）。
-    const lead = state.rematch ? `「${task.company.name}」企业画像信息变更成功，正在为您重新匹配` : `根据您的信息，正在帮「${task.company.name}」匹配。`;
-    const list = matchStages().map((stage, index) => {
-      const current = stageState(index, task);
-      return `<li class="fg-step" data-step="${index}" data-state="${current}"><span class="fg-step-text">${esc(stage.title)}</span>${Object.values(STEP_ICONS).join('')}<span class="sr-only">${STEP_STATES[current]}</span></li>`;
-    }).join('');
-    return `<p class="fg-lead">${esc(lead)}</p>${statusMarkup('正在匹配中')}<div class="fg-running"><div class="fg-orb" aria-hidden="true"><span class="fg-orb-ring"></span><span class="fg-orb-arc"></span><span class="fg-orb-core">正在匹配中</span></div><ol class="fg-steps">${list}</ol></div>`;
+    const answers = answersOf(task), files = filesOf(task).length;
+    const stages = [...groups.map(group => ({ title: group.title, rows: stageRows(group, answers) })), { title: '比对政策库', rows: `<div class="match-row"><span>比对范围</span><strong>已收录公开政策 ${publicPolicies().length} 项</strong></div><div class="match-row"><span>企业资料</span><strong>${files ? `${files} 份` : '未提供'}</strong></div>` }];
+    const card = `<div class="intake-card match-running"><div class="match-running-body"><div class="match-orb" aria-hidden="true"><span class="match-orb-ring"></span><span class="match-orb-ring"></span><span class="match-orb-core" data-orb-label>${state.stage ? '正在匹配中' : '开始匹配'}</span></div><ol class="match-stages" aria-live="polite">${stages.map((stage, index) => `<li class="match-stage" data-stage="${index}"${index > state.stage ? ' hidden' : ''}${index === state.stage ? ' data-state="active"' : ' data-state="done"'}><div class="match-stage-head"><h4>${esc(stage.title)}</h4><span class="match-stage-status" aria-hidden="true"></span></div><div class="match-stage-rows"><div>${stage.rows}</div></div></li>`).join('')}</ol></div></div>`;
+    return assistantBubble(`我来帮「${task.company.name}」比对政策。`, card, 'match');
   }
 
 
@@ -1863,17 +1621,13 @@
     return `<article class="match-policy is-full is-${status}${first ? ' is-first' : ''}"><div class="match-policy-main"><p class="match-policy-tag">${tag}</p><h3>${esc(policy.title)}</h3><p class="match-policy-keywords">${keywords.map(esc).join(' / ')}</p><p class="match-policy-summary">${esc(policy.summary)}</p><dl class="match-policy-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></div><div class="match-policy-side">${side}${status === 'open' ? `<button type="button" class="button ${first ? 'button-primary' : 'button-secondary'}" data-action="match-apply" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${chosen ? '已选这项政策' : '申报这项政策'} ${icon('arrow')}</button>` : ''}<a class="match-policy-source" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看政策原文</a></div><div class="match-policy-columns">${list('命中原因', (() => { const all = hitReasons(task, { policy, status, reasons }); return all.length ? all : ['补充企业情况后会给出命中原因']; })())}${list('申报条件', checks)}${list('所需材料', policy.materials)}</div><p class="match-policy-agency"><span>发布部门</span>${esc(policy.agency)}</p></article>`;
   }
 
-  /* 对话里的政策卡（12-02 设计稿 figma-1201/06）：左边标题、匹配理由、小标签、最高补贴金额；右边大字匹配度 + 刻度条。
-     标题按钮铺满整张卡，点哪里都是打开详情（match-drawer）；进行中的政策另有“申报”按钮（match-apply）。 */
   function compactCard(task, item, first, relax) {
     const { policy, status } = item;
+    const tag = first ? '首选推荐' : { open: '正在申报', notice: '政策方向', closed: '已截止' }[status];
     const chosen = task.steps.match && task.policyId === policy.id;
-    // 没有命中理由时用政策摘要。
-    const reason = hitReasons(task, item, relax).slice(0, 2).join('；') || policy.summary;
-    // 状态标签沿用原来的判断：进行中的政策显示截止时间；政策方向、已截止用灰底标签（已截止带日期）。首选推荐不加标签，用渐变底表示。
-    const windowTag = status === 'notice' ? cardTag(ongoing(policy) ? '按纳税期常态办理' : '政策方向', 'status') : cardTag(windowText(policy), status === 'closed' ? 'status' : '');
-    const tags = [cardHint(task, policy), cardTag(policy.region), windowTag].join('');
-    return `<article class="match-policy is-compact is-clickable is-${status}${first ? ' is-first' : ''}${chosen ? ' is-chosen' : ''}" data-type="${esc(policy.supportType || '')}"${typePick && policy.supportType !== typePick ? ' hidden' : ''}>${chosen ? `<span class="match-policy-check" role="img" aria-label="已选这项政策">${icon('check')}</span>` : ''}<div class="fg-card-main"><h3><button type="button" class="match-policy-open" data-action="match-drawer" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${esc(policy.title)}</button></h3><p class="match-policy-reason">${esc(reason)}</p><p class="match-policy-tags">${tags}</p>${subsidyLine(policy)}</div><div class="fg-card-side">${gradeBlock(policyScore(task, policy))}${status === 'open' ? `<div class="match-policy-actions"><button type="button" class="button button-primary fg-apply" data-action="match-apply" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">申报</button></div>` : ''}</div></article>`;
+    const reason = hitReasons(task, item, relax).slice(0, 2).join('；') || '还没有可判断的信息，补充企业情况后会给出命中原因';
+    const scored = policyScore(task, policy) ? ' has-score' : '';
+    return `<article class="match-policy is-compact is-clickable is-${status}${first ? ' is-first' : ''}${chosen ? ' is-chosen' : ''}${scored}" data-type="${esc(policy.supportType || '')}"${typePick && policy.supportType !== typePick ? ' hidden' : ''}>${chosen ? `<span class="match-policy-check" role="img" aria-label="已选这项政策">${icon('check')}</span>` : ''}${scoreBadge(task, policy)}<p class="match-policy-tag">${tag}</p><h3><button type="button" class="match-policy-open" data-action="match-drawer" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${esc(policy.title)}</button></h3><p class="match-policy-meta">${esc(policy.region)} · ${esc(windowText(policy))}</p><p class="match-policy-reason">${esc(reason)}</p>${viewButton(task, policy)}</article>`;
   }
 
   /* 政策类型筛选：按 MRD 的 7 类固定顺序排，只显示有政策的类型，和“仅看进行中”可以叠加。 */
@@ -1883,7 +1637,7 @@
     const present = [...new Set(matches.map(item => item.policy.supportType).filter(Boolean))];
     const types = [...POLICY_TYPE_ORDER.filter(type => present.includes(type)), ...present.filter(type => !POLICY_TYPE_ORDER.includes(type))];
     if (types.length < 2) return '';
-    return `<div class="match-type-filter" role="group" aria-label="按政策类型筛选">${['', ...types].map(type => `<button type="button" class="nohit-chip" data-type-pick="${esc(type)}" aria-pressed="${typePick === type}">${type ? esc(type) : '全部'}</button>`).join('')}</div>`;
+    return `<div class="match-type-filter" role="group" aria-label="按政策类型筛选">${['', ...types].map(type => `<button type="button" class="nohit-chip" data-type-pick="${esc(type)}" aria-pressed="${typePick === type}">${type ? esc(type) : '全部类型'}</button>`).join('')}</div>`;
   };
   const applyTypeFilter = root => root?.querySelectorAll('.match-policy[data-type]').forEach(card => { card.hidden = Boolean(typePick) && card.dataset.type !== typePick; });
   document.addEventListener('click', event => {
@@ -1898,8 +1652,6 @@
   /* 政策列表的“仅看进行中”：默认不勾选。 */
   let onlyOpen = false;
   const onlyOpenToggle = () => `<label class="match-only-open"><input type="checkbox" data-only-open${onlyOpen ? ' checked' : ''}><span>仅看进行中</span></label>`;
-  /* 筛选行（12-02 设计稿 figma-1201/06）：左边类型筛选，右边“仅看进行中”。heading 是匹配完成后焦点落下的地方。 */
-  const resultBar = (matches, heading = '') => `<div class="match-result-bar">${heading}${typeFilter(matches)}${onlyOpenToggle()}</div>`;
   document.addEventListener('change', event => {
     if (!(event.target instanceof Element) || !event.target.matches('[data-only-open]')) return;
     onlyOpen = event.target.checked;
@@ -1947,8 +1699,7 @@
   const noHitView = taskId => noHitViews.get(taskId) || { industry: '', region: '', applied: null, service: false };
   const setNoHitView = (taskId, patch) => noHitViews.set(taskId, { ...noHitView(taskId), ...patch });
   const openFits = facts => matchPolicies(facts).filter(item => item.status === 'open');
-  // 正在申报和政策方向都没有才算无命中；只有政策方向时照常列出（12-02 定）。
-  const noHit = facts => (facts.region === '其他地区' && facts.industry === '其他行业') || !matchPolicies(facts).length;
+  const noHit = facts => (facts.region === '其他地区' && facts.industry === '其他行业') || !openFits(facts).length;
 
   function noHitRow(task, key, title, options, selected, hint = '', frozen = false) {
     if (!options.length) return '';
@@ -1983,14 +1734,6 @@
     const service = frozen ? '' : `<div class="nohit-service">${noHitService(task, !hasCompany && !rows ? focusAttrs : '')}</div>`;
     return `<div class="intake-card match-result match-nohit">${inlineCompany ? companyInlineEdit(task, 'nohit') : company}${relax}${service}</div>`;
   }
-  // 只有政策方向时的“扩大地区范围”（12-02 定）：只放宽地区（市扩到省），和无命中共用同一套选择、确定和第二轮气泡。
-  function directionRelax(task) {
-    const facts = factsOf(task), view = noHitView(task.id), parent = regionParent[facts.region];
-    if (!parent) return '';
-    const frozen = Boolean(view.applied);
-    const row = noHitRow(task, 'region', '扩大地区范围', [{ value: parent, label: `${facts.region} → ${parent}` }], frozen ? view.applied.region : view.region, '', frozen);
-    return `<div class="nohit-relax direction-relax"><p class="match-result-heading">想找正在申报的政策，可以扩大地区范围</p><div class="nohit-rows">${row}</div>${frozen ? '' : `<div class="nohit-confirm"><button type="button" class="button button-primary" data-action="nohit-confirm" data-task="${esc(task.id)}"${view.region ? '' : ' disabled'}>确定</button></div>`}</div>`;
-  }
   function noHitService(task, focusAttrs = '') {
     return noHitView(task.id).service
       ? `<p${focusAttrs} class="nohit-service-done" role="status"${focusAttrs ? '' : ' tabindex="-1"'}>已通知人工客服，稍后会联系您。</p>`
@@ -2009,7 +1752,7 @@
     const text = !items.length ? `按「${cond}」还是没有合适的政策，可以问问人工客服。` : `以下政策根据「${cond}」查到${open ? `，${open} 项正在申报` : '，暂无正在申报的，可以先了解'}。`;
     const focusAttrs = ' id="match-result-heading" tabindex="-1"';
     const list = items.length ? `<div class="match-result-bar"><p class="nohit-note"${focusAttrs}>这些政策的${applied.region ? '地区' : ''}${applied.region && applied.industry ? '和' : ''}${applied.industry ? '行业' : ''}和企业情况不完全一致，申报前请核对要求。</p>${role === 'match' ? onlyOpenToggle() : ''}</div><div class="match-policy-grid">${items.map(item => compactCard(task, item, false, `按${cond}查到，申报前请核对${[applied.region && '地区', applied.industry && '行业'].filter(Boolean).join('和')}要求`)).join('')}</div>` : '';
-    return userBubble(cond, role) + assistantBubble(text, `<div class="intake-card match-result match-nohit${onlyOpen ? ' only-open' : ''}">${list}<div class="nohit-service">${noHitService(task, items.length ? '' : focusAttrs)}</div></div>`, role, true);
+    return userBubble(cond) + assistantBubble(text, `<div class="intake-card match-result match-nohit${onlyOpen ? ' only-open' : ''}">${list}<div class="nohit-service">${noHitService(task, items.length ? '' : focusAttrs)}</div></div>`, role, true);
   }
 
   /* 区间跨过门槛的追问：同一门槛只问一次，答过（含“不确定”）就不再弹。 */
@@ -2051,19 +1794,10 @@
     const facts = factsOf(task);
     const regionHint = !facts.region || facts.region === '其他地区' ? `<p class="match-partial">补充所在地区，能看到地方政策。<button type="button" class="text-button" data-action="company-edit-inline" data-task="${esc(task.id)}">补充企业信息</button></p>` : '';
     const inlineCompany = companyInlineEditTasks.has(task.id);
-    // 一半以上是“待确定”时说明一句（12-02 定）。
-    const pendingMany = matches.length && matches.filter(item => policyScore(task, item.policy)?.grade === '待确定').length * 2 >= matches.length;
-    const pendingNote = pendingMany ? '<p class="match-partial">部分条件需对照原文确认，已列在每项政策的“申报前请确认”里。</p>' : '';
-    // 只有政策方向时：顶部说一句（12-02 定），列表下面给“扩大地区范围”，找省内其他城市正在申报的政策（12-02 定）。
-    const directionOnly = !openCount ? '<p class="match-partial">目前没有正在申报的政策，以下政策长期有效，可提前准备。</p>' : '';
-    const noticeMarkup = inlineCompany ? companyInlineEdit(task, 'result') : [directionOnly, notFoundNotice(task), complianceNotice(task), regionHint || partial, pendingNote].filter(Boolean).join('');
-    // 12-02 设计稿（figma-1201/06）：结果最上面一句引导语，然后是筛选行和一列政策卡。
-    // 引导语就是 #match-result-heading（匹配完成后焦点落在这里）；正在申报有几项只读给读屏（sr-only），页面上按设计稿只显示这一句。
-    const lead = `已匹配到${matches.length}项惠企政策，可根据您的需求进行选择。详细信息如下：${openCount ? `<span class="sr-only">其中 ${openCount} 项正在申报。</span>` : ''}`;
-    const card = `<div class="intake-card match-result${onlyOpen ? ' only-open' : ''}"><p id="match-result-heading" class="match-result-heading fg-result-lead" tabindex="-1">${lead}</p>${noticeMarkup}${resultBar(matches)}<div class="match-policy-grid">${cards}</div>${openCount ? '' : directionRelax(task)}${diagnosisCard(task)}${feedbackMarkup('match_result')}</div>`;
-    // 按政策追问并进结果卡片底部，一次只回一张卡片。引导语在卡片里（带 id），气泡自己的文字留空。
-    // 只有政策方向且点了“扩大地区范围”：第二轮另起一个气泡，推省内其他城市的政策。
-    return assistantBubble('', card + followupBubble(task, openCount, matches.map(item => item.policy), true), 'match', true) + (openCount ? '' : noHitRelaxed(task, 'match'));
+    const noticeMarkup = inlineCompany ? companyInlineEdit(task, 'result') : [notFoundNotice(task), complianceNotice(task), regionHint || partial].filter(Boolean).join('');
+    const card = `<div class="intake-card match-result${onlyOpen ? ' only-open' : ''}">${noticeMarkup}<div class="match-result-bar"><p id="match-result-heading" class="match-result-heading" tabindex="-1">有 ${openCount} 项政策正在申报</p>${onlyOpenToggle()}</div>${typeFilter(matches)}<div class="match-policy-grid">${cards}</div>${diagnosisCard(task)}${feedbackMarkup('match_result')}</div>`;
+    // 按政策追问并进结果卡片底部，一次只回一张卡片。
+    return assistantBubble(`「${task.company.name}」比对完了。`, card + followupBubble(task, openCount, matches.map(item => item.policy), true), 'match', true);
   }
 
   /* 按政策追问（手册第 2 节）：匹配到政策后，政策用得上哪项就追问哪项；
@@ -2150,9 +1884,6 @@
     if (!policy) return;
     Object.keys(serviceBatches).forEach(key => { serviceBatches[key] = 0; });
     interpretEditKey = '';
-    // 每次打开详情，对照表分组和申报前确认项都恢复展开（12-02 设计稿 figma-1201/07）。
-    collapsedCmp.clear();
-    confirmCollapsed = false;
     // 记下正在看的政策，之后在对话里追问就按它回答。
     if (task.id) S().updateTask(task.id, { interpretPolicyId: policy.id });
     else guest.policyId = policy.id;
@@ -2162,7 +1893,7 @@
     drawer.className = 'match-drawer';
     drawer.dataset.from = opener.dataset.from || '';
     const footer=opener.dataset.from==='recheck' ? interpretFooter(current,policy).replace(/<button type="button" class="button button-primary"[\s\S]*?<\/button>/,'') : interpretFooter(current,policy);
-    drawer.innerHTML = `<button type="button" class="match-drawer-scrim" data-action="match-drawer-close" aria-label="关闭政策详情" tabindex="-1"></button><section class="match-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="match-drawer-title"><header><h2 id="match-drawer-title">政策详情</h2><button type="button" class="icon-button match-drawer-close" data-action="match-drawer-close" aria-label="关闭" title="关闭">${icon('close')}</button></header><div class="match-drawer-body" tabindex="0">${interpretCard(current, policy)}</div>${footer}</section>`;
+    drawer.innerHTML = `<button type="button" class="match-drawer-scrim" data-action="match-drawer-close" aria-label="关闭政策解读" tabindex="-1"></button><section class="match-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="match-drawer-title"><header><h2 id="match-drawer-title">政策解读</h2><button type="button" class="icon-button match-drawer-close" data-action="match-drawer-close" aria-label="关闭" title="关闭">${icon('close')}</button></header><div class="match-drawer-body" tabindex="0">${interpretCard(current, policy)}</div>${footer}</section>`;
     document.body.append(drawer);
     state.drawerReturn = opener;
     drawer.querySelector('.match-drawer-close').focus({ preventScroll: true });
@@ -2175,17 +1906,19 @@
     return noHit(facts) ? 0 : openFits(facts).length;
   }
 
-  const matchRunning = task => state.taskId === task.id && state.phase === 'running';
   function chatInner(task) {
-    return matchRunning(task) ? runningMarkup(task) : resultMarkup(task);
+    return state.taskId === task.id && state.phase === 'running' ? runningMarkup(task) : resultMarkup(task);
   }
 
-  /* 政策匹配与诊断专员的对话内容（12-02 设计稿 figma-1201/02、05）。还没收集完时见 intakeMarkup；
-     发送后前面只留用户发的企业名称，下面是“正在处理 / 处理完成”和匹配动画或结果。 */
+  /* 匹配顾问的对话内容。还没收集完时，先交回资料助理。 */
   function matchChatMarkup(task) {
     if (!task?.intake) return '';
+    // 企业信息在这里收集，收完接着比对。
     if (task.intake.stage !== 'ready') return intakeMarkup(task);
-    return `<div class="fg-turn">${userBubble(task.company.name)}${processMarkup(!matchRunning(task))}<div id="match-app" class="match-app">${chatInner(task)}</div></div>`;
+    // 匹配开始后，前面的问答（选几项、核对画像、确认）留在对话里，保证一问一答。
+    const known = portraitRows(task).filter(([, value]) => value).length;
+    const before = `${assistantBubble(`想帮「${task.company.name}」匹配政策，只需企业名称就能开始，其余信息匹配到政策后按需追问。`)}${userBubble(answersSummary(answersOf(task)))}${assistantBubble('请核对企业画像，确认后开始匹配。', `<div class="intake-card intake-done"><p>企业画像已了解 ${known}/${PORTRAIT_LABELS.length} 项，右侧可以查看和补充。</p></div>`)}${userBubble('确认企业信息，开始匹配')}`;
+    return `${before}<div id="match-app" class="match-app">${chatInner(task)}</div>`;
   }
 
   const matchPending = task => Boolean(task?.intake) && !task.steps.match;
@@ -2212,9 +1945,13 @@
   function advance() {
     if (state.stage >= groups.length) { showResult(); return; }
     state.stage += 1;
-    const root = document.querySelector('#match-app'), task = S().getTask(state.taskId);
-    // 清单项按阶段依次变成完成：只原地改状态，不重绘对话。
-    root?.querySelectorAll('.fg-step').forEach((node, index) => { node.dataset.state = stageState(index, task); });
+    const root = document.querySelector('#match-app');
+    root?.querySelectorAll('.match-stage').forEach((node, index) => {
+      node.hidden = index > state.stage;
+      node.dataset.state = index === state.stage ? 'active' : 'done';
+    });
+    const orb = root?.querySelector('[data-orb-label]');
+    if (orb) orb.textContent = '正在匹配中';
     if (root) followChat();
     state.timer = window.setTimeout(advance, stageDelay);
   }
@@ -2235,63 +1972,19 @@
     if (here) window.PolicyUI.refresh(); else window.PolicyUI.navigate('task', { task: task.id, work: 'match' });
   }
   const askConfirm = task => showIntakeStage(task, 'confirm');
-  // 切换企业卡点“是”：给另一家企业新开任务，先出企业信息确认卡（12-02 定）。查不到企业返回 false，不建任务。
-  function startCompany(name) {
-    if (!name || companyMissing(name)) return false;
-    const task = S().createTask({ title: `${name} · 政策申报`, request: `为${name}查找适用政策并准备申报材料。`, company: { name, ...apiProfile(name) }, intake: { stage: 'fields', answers: {}, files: [] } });
-    if (!task) return null;
-    askConfirm(task);
-    return task;
-  }
   function startMatch(task) {
     const saved = setIntake(task, { stage: 'ready' });
     if (!saved) { window.PolicyUI.toast('资料未能保存，请重试。'); return; }
     S().confirmWork(task.id, 'profile');
     window.clearTimeout(state.timer);
-    Object.assign(state, { taskId: task.id, phase: reducedMotion() ? 'result' : 'running', stage: 0, timer: 0, rematch: false });
+    Object.assign(state, { taskId: task.id, phase: reducedMotion() ? 'result' : 'running', stage: 0, timer: 0 });
     if (state.phase === 'running') state.timer = window.setTimeout(advance, stageDelay);
     window.PolicyUI.navigate('task', { task: task.id, work: 'match' });
   }
 
-  /* 输入框卡里点发送或回车（问题面板打开时）：等于原来的“确认企业信息，开始匹配”，按已选信息开始匹配。
-     走表单提交（chat.js handleSubmit），不走 handleClick：在 click 里重绘会把表单摘出文档，随后的默认提交没人拦，页面会被刷新。
-     输入框里打的字不参与匹配（原型不解析自由文本），匹配后仍留在输入框里，可以当作问题发送。 */
-  function handleAskSubmit(form) {
-    // 刚重绘过的旧表单迟到的提交不再处理。
-    if (!form.isConnected) return true;
-    const task = S().getTask(form.dataset.task);
-    if (!asking(task)) return false;
-    startMatch(task);
-    return true;
-  }
-
   function handleClick(target) {
     const { action } = target.dataset;
-    // intake-confirm（发送按钮）故意不在这里处理，见 handleAskSubmit。
-    if (!['pick-suggest','guidance-prep','check-assign','policy-pick','policy-company-skip','policy-check-confirm','followup-submit','followup-skip','range-answer','copy-official','guidance-service','ask-pick','service-dismiss','interpret-services-refresh','interpret-todo', 'interpret-apply', 'portrait-edit', 'portrait-cancel', 'portrait-save', 'company-edit-inline', 'company-edit-cancel', 'company-edit-save', 'home-intake-finish', 'intake-edit', 'intake-start', 'intake-remove-file', 'intake-result', 'match-chat', 'match-apply', 'match-drawer', 'match-drawer-close', 'nohit-pick', 'nohit-confirm', 'nohit-service', 'company-retry', 'interpret-retry', 'guidance-open', 'regen-bubble', 'fg-collapse', 'upload-fold'].includes(action)) return false;
-    // 上传资料面板：右上角 × 收起这一块材料，再点展开。只改当前这块，不重绘页面（焦点和面板滚动位置都不动）；
-    // 收起状态记在本页，重绘后保持。
-    if (action === 'upload-fold') {
-      const key = `${target.dataset.task || ''}:${target.dataset.source || ''}`, fold = !collapsedUploads.has(key);
-      if (fold) collapsedUploads.add(key); else collapsedUploads.delete(key);
-      target.setAttribute('aria-expanded', String(!fold));
-      const label = `${fold ? '展开' : '收起'}${target.dataset.label || ''}`;
-      target.setAttribute('aria-label', label);
-      target.title = label;
-      target.closest('.fg-up-card')?.classList.toggle('is-collapsed', fold);
-      return true;
-    }
-    // 政策详情里的收起 / 展开（对照表分组、申报前确认项）：只改当前这块，不重绘抽屉，滚动位置和焦点都不动。
-    if (action === 'fg-collapse') {
-      const box = target.closest('[data-collapsible]'), open = box?.dataset.open !== 'false';
-      if (!box) return true;
-      box.dataset.open = String(!open);
-      target.setAttribute('aria-expanded', String(!open));
-      const label = target.querySelector('.fg-collapse-label');
-      if (label) label.textContent = open ? '展开' : '收起';
-      if (target.dataset.group) { if (open) collapsedCmp.add(target.dataset.group); else collapsedCmp.delete(target.dataset.group); } else confirmCollapsed = open;
-      return true;
-    }
+    if (!['pick-suggest','guidance-prep','check-assign','policy-pick','policy-company-skip','policy-check-confirm','followup-submit','followup-skip','range-answer','copy-official','guidance-service','intake-confirm','service-dismiss','interpret-services-refresh','interpret-todo', 'interpret-apply', 'portrait-edit', 'portrait-cancel', 'portrait-save', 'company-edit-inline', 'company-edit-cancel', 'company-edit-save', 'home-intake-finish', 'intake-edit', 'intake-start', 'intake-remove-file', 'intake-result', 'match-chat', 'match-apply', 'match-drawer', 'match-drawer-close', 'nohit-pick', 'nohit-confirm', 'nohit-service', 'company-retry', 'interpret-retry', 'guidance-open', 'regen-bubble'].includes(action)) return false;
     if (action === 'policy-pick') {
       pick.policyId = target.dataset.policy;
       window.PolicyUI.refresh();
@@ -2324,8 +2017,6 @@
       const picks = [...(target.closest('.check-assign')?.querySelectorAll('[data-assign-file]') || [])].map(select => ({ file: waiting[Number(select.dataset.assignFile)], to: select.value }));
       if (picks.some(entry => !entry.to)) { window.PolicyUI.toast('每个文件都选一项；不属于清单的选“不属于清单”。'); return true; }
       const assigned = picks.filter(entry => entry.to !== '__none');
-      // 上传资料面板里没对上、后来由用户指定的文件：原文件留在本页（下载、显示大小），图片生成打码缩略图。
-      assigned.forEach(entry => { if (!entry.file?.file) return; window.PolicyMaterials?.rememberFile?.(current.id, entry.to, entry.file.file); rememberUpload(entry.file.file, current.id, 'assembly', entry.to); });
       const sources = current.sources.map(source => { const hit = assigned.find(entry => entry.to === source.id); return hit ? { ...source, text: hit.file.text.trim(), provided: true, fileName: hit.file.name } : source; });
       const requirements = current.requirements.map(item => assigned.some(entry => entry.to === item.sourceId) && item.kind === 'material' ? { ...item, status: 'ready' } : item);
       S().updateTask(current.id, { sources, requirements, steps: { assembly: false, review: false } });
@@ -2430,8 +2121,7 @@
       setNoHitView(task.id, { [key]: next });
       target.parentElement.querySelectorAll('.nohit-chip').forEach(chip => chip.setAttribute('aria-pressed', String(chip === target && Boolean(next))));
       const current = noHitView(task.id);
-      const confirmButton = target.closest('.direction-relax, .match-nohit')?.querySelector('[data-action="nohit-confirm"]');
-      if (confirmButton) confirmButton.disabled = !(current.industry || current.region);
+      target.closest('.match-nohit').querySelector('[data-action="nohit-confirm"]').disabled = !(current.industry || current.region);
       return true;
     }
     if (action === 'nohit-confirm') {
@@ -2465,13 +2155,6 @@
       if (!picked || !S().updateTask(task.id, { ...chooseStep(task, picked), interpretPolicyId: picked.id })) { window.PolicyUI.toast('未能保存，请重试。'); return true; }
       closeDrawer();
       window.PolicyUI.navigate('task', { task: task.id, work: toGuidance(picked) ? 'guidance' : 'assembly' });
-      return true;
-    }
-    if (action === 'ask-pick') {
-      // 点选项就写进画像（task.intake.answers），右侧画像卡同步；不重绘对话，已选状态原地切换。
-      if (!setIntake(task, { answers: { ...answersOf(task), [target.dataset.key]: target.dataset.value } })) { window.PolicyUI.toast('未能保存，请重试。'); return true; }
-      target.parentElement.querySelectorAll('.fg-ask-chip').forEach(chip => chip.setAttribute('aria-pressed', String(chip === target)));
-      swapPortrait(S().getTask(task.id));
       return true;
     }
     if (action === 'portrait-edit') { portraitEditTask = task.id; swapPortrait(task); document.querySelector('#portrait-name')?.focus({ preventScroll: true }); return true; }
@@ -2515,6 +2198,12 @@
       return true;
     }
     if (action === 'intake-start') { target.dataset.skip === '1' ? startMatch(task) : askConfirm(S().getTask(task.id) || task); return true; }
+    if (action === 'intake-confirm') {
+      const region = target.closest('.portrait-confirm')?.querySelector('input[name="region"]:checked')?.value;
+      if (region) setIntake(task, { answers: { ...answersOf(task), region } });
+      startMatch(S().getTask(task.id) || task);
+      return true;
+    }
     if (action === 'intake-remove-file') {
       setIntake(task, { files: filesOf(task).filter(file => file.id !== target.dataset.file) });
       refreshChat();
@@ -2543,8 +2232,6 @@
     if (input?.id === 'intake-files') {
       const task = S().getTask(input.dataset.task);
       if (!task) return;
-      // 整理申报材料时（上传资料面板打开，设计稿 figma-1201/08）：这些文件按文件名对应到材料，对不上的让用户选（bulkUpload），不记成“企业资料”。
-      if (uploadContext(task, input.closest('#adviser-chat-form')?.dataset.work || '')) { bulkUpload(task, input.files); input.value = ''; return; }
       const added = Array.from(input.files || []).map((file, index) => ({ id: `file-${Date.now()}-${index}`, name: file.name, size: file.size }));
       Array.from(input.files || []).forEach(file => rememberUpload(file, task.id, input.closest('#adviser-chat-form')?.dataset.work || ''));
       if (added.length) { S().updateTask(task.id, { intake: { stage: 'ready', answers: {}, ...task.intake, files: [...filesOf(task), ...added].slice(-20) } }); refreshChat(); window.PolicyUI.toast('已上传。'); }
@@ -2558,6 +2245,18 @@
       const title = task.title === `${task.company.name} · 政策申报` ? `${name} · 政策申报` : task.title;
       if (!S().updateTask(task.id, { title, company: { name, ...apiProfile(name) }, steps: resetSteps })) { window.PolicyUI.toast('企业名称未能保存，请重试。'); return; }
       window.PolicyUI.refresh();
+      return;
+    }
+    const home = input?.closest?.('[data-home-intake]');
+    if (input?.type === 'radio' && home) {
+      homeIntake.answers[input.name] = input.value;
+      homeRevealNext(home, input.name);
+      const hint = home.querySelector('[data-home-hint]'); if (hint) hint.textContent = homeHint(homeIntake.answers);
+      return;
+    }
+    if (input?.type === 'number' && home) {
+      if (input.value === '') delete homeIntake.answers[input.name]; else { homeIntake.answers[input.name] = input.value; homeRevealNext(home, input.name); }
+      const hint = home.querySelector('[data-home-hint]'); if (hint) hint.textContent = homeHint(homeIntake.answers);
       return;
     }
     const form = input?.closest?.('.intake-form, .intake-followup');
@@ -2660,9 +2359,9 @@
     if (pick.work !== work) Object.assign(pick, { work, query: '', results: null, policyId: '', intent: '' });
     const policy = pick.policyId && publicPolicies().find(item => item.id === pick.policyId);
     return assistantBubble(PICK_GREETING[work], '', work)
-      + (pick.intent ? userBubble(pick.intent, work) + assistantBubble(PICK_INTENT_REPLY, '', work) : '')
-      + (pick.results === null ? '' : userBubble(pick.query, work) + pickResultsMarkup(work))
-      + (policy ? userBubble(policy.title, work) + companyAsk(work, policy) : '');
+      + (pick.intent ? userBubble(pick.intent) + assistantBubble(PICK_INTENT_REPLY, '', work) : '')
+      + (pick.results === null ? '' : userBubble(pick.query) + pickResultsMarkup(work))
+      + (policy ? userBubble(policy.title) + companyAsk(work, policy) : '');
   }
   /* 入口 2、3 的输入框在对话下方：没选政策时输入政策名称，选了政策后输入企业名称。 */
   function pickComposer(work) {
@@ -2681,7 +2380,6 @@
     const policy = publicPolicies().find(item => item.id === pick.policyId);
     if (!policy) return;
     const work = pick.work;
-    if (companyMissing(name)) { showNameError(document.querySelector('.company-inline-form input, #pick-message'), name); return; }
     const existing = name && S().getState().tasks.find(task => task.company.name === name && task.policyId === policy.id && task.steps.match);
     const target = work === 'assembly' && !toGuidance(policy) ? 'assembly' : 'guidance';
     if (existing) {
@@ -2791,8 +2489,8 @@
     if (!policy) return '';
     const done = work === 'assembly' && task.intake?.stage !== 'policy-check';
     // 入口 2 确认后，核对条件那张卡片留在对话里（只读），后面接用户的“确认”。
-    const checked = done ? assistantBubble(task.company.name ? '查到了。这项政策要看下面几项，请核对：' : '这项政策要看下面几项，请补充：', `<div class="intake-card policy-check-card is-done"><div class="policy-check-row is-head"><span>条件</span><span>政策要求</span><span>企业现状</span></div>${policyCheckRows(task, policy).map(([label, need, value]) => `<div class="policy-check-row"><span class="policy-check-label">${esc(label)}</span><span class="policy-check-need">${esc(need)}</span><span class="policy-check-have">${value}</span></div>`).join('')}</div>`, 'assembly', true) + userBubble('确认，开始准备材料', 'assembly') : '';
-    return assistantBubble(PICK_GREETING[work], '', work) + userBubble(policy.title, work) + companyAsk(work, policy, true) + userBubble(task.company.name || '先跳过企业名称', work) + checked;
+    const checked = done ? assistantBubble(task.company.name ? '查到了。这项政策要看下面几项，请核对：' : '这项政策要看下面几项，请补充：', `<div class="intake-card policy-check-card is-done"><div class="policy-check-row is-head"><span>条件</span><span>政策要求</span><span>企业现状</span></div>${policyCheckRows(task, policy).map(([label, need, value]) => `<div class="policy-check-row"><span class="policy-check-label">${esc(label)}</span><span class="policy-check-need">${esc(need)}</span><span class="policy-check-have">${value}</span></div>`).join('')}</div>`, 'assembly', true) + userBubble('确认，开始准备材料') : '';
+    return assistantBubble(PICK_GREETING[work], '', work) + userBubble(policy.title) + companyAsk(work, policy, true) + userBubble(task.company.name || '先跳过企业名称') + checked;
   }
   /* 入口 2 确认后：匹配度写在材料卡片开头，和材料清单是同一张卡片。 */
   function policyCheckLead(task) {
@@ -2838,65 +2536,33 @@
     const guideBtn = guideSteps(task.id).includes('guide') ? '' : `<div class="intake-foot is-end"><button type="button" class="button button-primary" data-action="guidance-open" data-task="${id}">看办事指南</button></div>`;
     return assistantBubble(text, `<div class="intake-card check-card">${scoreLine(task,policy,{from:'recheck'})}${reuse}${severe}${assign}${list}<p class="precheck-note">AI 诊断按政策要求逐项检查，结论不构成官方审核意见</p>${guideBtn}</div>`, 'guidance', true);
   }
-  /* 一次传多个文件：按文件名对应到材料项（取还没被占用、和材料名重合最多的），读出文字后存进对应资料；
-     对不上的记进 unmatchedFiles，让用户选分别是哪一项（check-assign）。办理指引核对卡的批量上传、上传资料面板的
-     “上传多个文件AI自动识别”、输入框卡的“+ / 拖拽”（设计稿 figma-1201/08）都走这里。 */
-  function bulkUpload(task, files) {
+  // 一次传多个：按文件名对应清单项；对不上的提示单独上传。
+  function bulkCheckUpload(input) {
+    const task = S().getTask(input.dataset.task);
     const policy = task && publicPolicies().find(item => item.id === task.policyId);
-    const list = files ? Array.from(files) : [];
-    if (!policy || !list.length) return;
-    // 上传失败（模拟开关）：和单个上传一样不保存，已生成的内容不受影响（PRD 6.3 第 20 条）。
-    if (sim('uploadFail')) { window.PolicyUI.toast('上传失败，请重试。已生成的内容不受影响。'); return; }
-    const items = task.requirements.filter(item => item.kind === 'material' && item.sourceId);
-    const provided = new Set(task.sources.filter(source => source.provided).map(source => source.id));
-    const grams = text => { const t = String(text || '').replace(/\s+/g, ''); return t.length < 2 ? (t ? [t] : []) : [...Array(t.length - 1)].map((_, i) => t.slice(i, i + 2)); };
+    if (!policy) return;
+    const items = (policy.application?.checklist || []).filter(item => item.kind !== 'condition');
+    const grams = text => { const t = text.replace(/\s+/g, ''); return t.length < 2 ? [t] : [...Array(t.length - 1)].map((_, i) => t.slice(i, i + 2)); };
     const used = new Set(), unmatched = [];
-    const jobs = list.map(file => {
+    const jobs = Array.from(input.files || []).map(file => {
       const base = file.name.replace(/\.[^.]+$/, '');
-      const free = items.filter(item => !used.has(item.sourceId));
-      const best = free.map(item => ({ item, score: grams(item.label).filter(gram => base.includes(gram)).length })).sort((a, b) => b.score - a.score)[0];
-      // 文件名对不上时：图片、视频只看有没有唯一一项还没传的照片 / 视频材料。
-      const media = /^(image|video)\//.test(file.type) ? free.filter(item => uploadSpec(item.sourceId)?.media && !provided.has(item.sourceId)) : [];
-      const pick = best?.score ? best.item : media.length === 1 ? media[0] : null;
-      if (!pick) { unmatched.push(file); return null; }
-      used.add(pick.sourceId);
-      return { id: pick.sourceId, file };
+      const best = items.filter(item => !used.has(item.id)).map(item => ({ item, score: grams(item.label).filter(gram => base.includes(gram)).length })).sort((a, b) => b.score - a.score)[0];
+      if (!best || !best.score) { unmatched.push(file); return null; }
+      used.add(best.item.id);
+      return window.PolicyMaterials.readFileText(file).then(text => ({ id: `${policy.id}-${best.item.id}`, text: text || `【已上传文件：${file.name}，请人工核对内容】`, fileName: file.name }));
     }).filter(Boolean);
-    Promise.all(list.map(file => window.PolicyMaterials.readFileText(file).then(text => ({ file, text: (text || `【已上传文件：${file.name}，请人工核对内容】`).trim() })))).then(read => {
+    const leftovers = Promise.all(unmatched.map(file => window.PolicyMaterials.readFileText(file).then(text => ({ name: file.name, text: text || `【已上传文件：${file.name}，请人工核对内容】` }))));
+    Promise.all([Promise.all(jobs), leftovers]).then(([done, rest]) => {
+      if (rest.length) unmatchedFiles.set(task.id, [...(unmatchedFiles.get(task.id) || []), ...rest]);
       const fresh = S().getTask(task.id);
-      if (!fresh) return;
-      const textOf = file => read.find(entry => entry.file === file)?.text || '';
-      const done = jobs.map(job => ({ id: job.id, file: job.file, text: textOf(job.file) }));
-      // 内容安全（模拟开关）：对上的文件只记文件名、不解析，标成被拦截（PRD 6.3 第 24 条）。
-      if (sim('fileBlocked')) {
-        const names = new Map(done.map(entry => [entry.id, entry.file.name]));
-        const sources = fresh.sources.map(source => names.has(source.id) ? { ...source, text: '', provided: false, fileName: names.get(source.id) } : source);
-        const requirements = fresh.requirements.map(item => item.kind === 'material' && names.has(item.sourceId) ? { ...item, status: 'missing' } : item);
-        if (!S().updateTask(fresh.id, { sources, requirements, status: 'needs-input', steps: { assembly: false, review: false } })) { window.PolicyUI.toast('资料未能保存，请重试。'); return; }
-        done.forEach(entry => { window.PolicyMaterials?.forgetFile?.(fresh.id, entry.id); markSourceBlocked(fresh.id, entry.id); });
-        window.PolicyUI.refresh();
-        window.PolicyUI.toast(`${done.length} 个文件未通过内容安全审核，已停止解析。请检查内容后重新上传。`);
-        return;
-      }
-      // 和单个上传（app.js updateSource）存成一样的样子：资料正文、已提供；对应的材料项记“已具备”。
-      const hits = new Map(done.map(entry => [entry.id, entry]));
-      const sources = fresh.sources.map(source => hits.has(source.id) ? { ...source, text: hits.get(source.id).text, provided: true, type: source.type === 'generated' ? 'document' : source.type, fileName: hits.get(source.id).file.name } : source);
-      const requirements = fresh.requirements.map(item => item.kind === 'material' && hits.has(item.sourceId) ? { ...item, status: 'ready', evidence: '已提供资料正文，需人工核对内容与有效性。' } : item);
-      if (!S().updateTask(fresh.id, { sources, requirements, status: requirements.some(item => item.status !== 'ready') ? 'needs-input' : 'processing', steps: { assembly: false, review: false } })) { window.PolicyUI.toast('资料未能保存，请重试。'); return; }
-      // 对上的文件留在本页：下载原文件、显示大小；图片生成打码缩略图（上传资料面板里显示）。
-      done.forEach(entry => { window.PolicyMaterials?.rememberFile?.(fresh.id, entry.id, entry.file); rememberUpload(entry.file, fresh.id, 'assembly', entry.id); });
-      const rest = unmatched.map(file => ({ name: file.name, text: textOf(file), file }));
-      if (rest.length) unmatchedFiles.set(fresh.id, [...(unmatchedFiles.get(fresh.id) || []), ...rest]);
+      const sources = fresh.sources.map(source => { const hit = done.find(entry => entry.id === source.id); return hit ? { ...source, text: hit.text.trim(), provided: true, fileName: hit.fileName } : source; });
+      const requirements = fresh.requirements.map(item => done.some(entry => entry.id === item.sourceId) && item.kind === 'material' ? { ...item, status: 'ready' } : item);
+      S().updateTask(task.id, { sources, requirements, steps: { assembly: false, review: false } });
       window.PolicyUI.refresh();
-      window.PolicyUI.toast(rest.length ? `已对应 ${done.length} 个文件；${rest.length} 个没对上材料清单，请选一下是哪一项。` : `已上传并对应 ${done.length} 个文件。`);
+      window.PolicyUI.toast(rest.length ? `已对应 ${done.length} 个文件；${rest.length} 个没对上清单，请选一下是哪一项。` : `已上传并对应 ${done.length} 个文件。`);
     });
   }
-  document.addEventListener('change', event => {
-    if (!(event.target instanceof Element) || !event.target.matches('[data-bulk-check], [data-bulk-upload]')) return;
-    const input = event.target, task = S().getTask(input.dataset.task);
-    if (task) bulkUpload(task, input.files);
-    input.value = '';
-  });
+  document.addEventListener('change', event => { if (event.target instanceof Element && event.target.matches('[data-bulk-check]')) bulkCheckUpload(event.target); });
   document.addEventListener('keydown', event => {
     if (event.target?.id !== 'pick-message' || event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
@@ -2971,5 +2637,5 @@
     };
   }
   window.PolicyRulesDebug = Object.freeze({ matchDebug, WEIGHTS, bureauOf, gateOf, judgeDemand, footerCopy });
-  window.PolicyMatch = Object.freeze({ startCompany, policyScore, statusOf, daysLeft, windowText, confOf, pickTranscript, policyCheckLead, guideSteps, userBubble, expiredNotice, pickComposer, prepOpen, policyFirstMarkup, policyCheckMarkup, policyCheckNote, guidanceCheckMarkup, resetPick, stepInfo, apiProfile, portraitRows, PORTRAIT_LABELS, companyNotFound, resetGuest, noTemplateNotice, quickIntakeMarkup, assemblyPicker, refreshMaterialReview, forgetUpload, closeDrawer, handleClick, intakeActive, intakeMarkup, matchChatMarkup, matchPending, openCount, composerAttach, questions, understanding, beginPortrait, portraitLoading, portraitEditing, portraitEditor, scoreText, scoreLine, openMaterialReview, reviewMaterial, materialAdvice, maskedHtml, companyRows, policyMetrics, finishHomeIntake, asking, askPanel, handleAskSubmit, uploadTurn, uploadPanel, uploadContext, bulkUpload, rememberUpload, adoptUploads, uploadsMarkup, isSourceBlocked, markSourceBlocked, clearSourceBlocked, forgetBlockedSources, interpretMarkup, interpretPicking, guestMarkup, guestAsk, finishGuest, applicationIntro, applicationNote, guidanceMarkup, guidanceDetail, policyDetail, versionReview });
+  window.PolicyMatch = Object.freeze({ policyScore, statusOf, daysLeft, windowText, confOf, pickTranscript, policyCheckLead, guideSteps, userBubble, expiredNotice, pickComposer, prepOpen, policyFirstMarkup, policyCheckMarkup, policyCheckNote, guidanceCheckMarkup, resetPick, stepInfo, apiProfile, portraitRows, PORTRAIT_LABELS, companyNotFound, resetGuest, noTemplateNotice, quickIntakeMarkup, assemblyPicker, refreshMaterialReview, forgetUpload, closeDrawer, handleClick, intakeActive, intakeMarkup, matchChatMarkup, matchPending, openCount, composerAttach, questions, understanding, beginPortrait, portraitLoading, portraitEditing, portraitEditor, scoreText, scoreLine, openMaterialReview, reviewMaterial, materialAdvice, maskedHtml, companyRows, policyMetrics, openHomeIntake, homeIntakeMarkup, rememberUpload, adoptUploads, uploadsMarkup, isSourceBlocked, markSourceBlocked, clearSourceBlocked, forgetBlockedSources, interpretMarkup, interpretPicking, guestMarkup, guestAsk, finishGuest, applicationIntro, applicationNote, guidanceMarkup, guidanceDetail, policyDetail, versionReview });
 })();
