@@ -1170,9 +1170,9 @@
     const copy=footerCopy(task,policy);
     const consult=copy.consult?'<button type="button" class="text-button" data-action="guidance-service">人工咨询</button>':'';
     const source=`<a class="text-button" href="${esc(policy.sourceUrl)}" target="_blank" rel="noopener noreferrer">查看政策原文 ${icon('arrow')}</a>`;
-    // 按设计稿统一写“申报”（原来按情况写“申报这项政策 / 先准备材料 / 查看办理指引 / 去准备材料”，动作是同一个：选定这项政策并进入下一步，区别写在后面的说明里）。
+    // 按钮文字按情况写（用户 12-02 定）：申报这项政策 / 先准备材料 / 查看办理指引 / 去准备材料 / 去申报，取自 footerCopy。
     // 从材料预审打开（from=recheck）时政策已选定：openDrawer / updateInterpretDrawer 按 class="button button-primary" 这段去掉申报按钮。
-    const apply=`<button type="button" class="button button-primary" data-action="interpret-apply" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">申报</button>`;
+    const apply=`<button type="button" class="button button-primary" data-action="interpret-apply" data-task="${esc(task.id)}" data-policy="${esc(policy.id)}">${esc(copy.button||'申报这项政策')}</button>`;
     const close='<button type="button" class="button button-secondary fg-close" data-action="match-drawer-close">关闭</button>';
     const actions=copy.link?`${close}${source}`:`${apply}${close}${consult}`;
     return `<footer class="interpret-footer"><div class="interpret-footer-actions">${actions}</div><p class="fg-footer-note">${esc(copy.text)}</p></footer>`;
@@ -1983,6 +1983,14 @@
     const service = frozen ? '' : `<div class="nohit-service">${noHitService(task, !hasCompany && !rows ? focusAttrs : '')}</div>`;
     return `<div class="intake-card match-result match-nohit">${inlineCompany ? companyInlineEdit(task, 'nohit') : company}${relax}${service}</div>`;
   }
+  // 只有政策方向时的“扩大地区范围”（12-02 定）：只放宽地区（市扩到省），和无命中共用同一套选择、确定和第二轮气泡。
+  function directionRelax(task) {
+    const facts = factsOf(task), view = noHitView(task.id), parent = regionParent[facts.region];
+    if (!parent) return '';
+    const frozen = Boolean(view.applied);
+    const row = noHitRow(task, 'region', '扩大地区范围', [{ value: parent, label: `${facts.region} → ${parent}` }], frozen ? view.applied.region : view.region, '', frozen);
+    return `<div class="nohit-relax direction-relax"><p class="match-result-heading">想找正在申报的政策，可以扩大地区范围</p><div class="nohit-rows">${row}</div>${frozen ? '' : `<div class="nohit-confirm"><button type="button" class="button button-primary" data-action="nohit-confirm" data-task="${esc(task.id)}"${view.region ? '' : ' disabled'}>确定</button></div>`}</div>`;
+  }
   function noHitService(task, focusAttrs = '') {
     return noHitView(task.id).service
       ? `<p${focusAttrs} class="nohit-service-done" role="status"${focusAttrs ? '' : ' tabindex="-1"'}>已通知人工客服，稍后会联系您。</p>`
@@ -2046,13 +2054,16 @@
     // 一半以上是“待确定”时说明一句（12-02 定）。
     const pendingMany = matches.length && matches.filter(item => policyScore(task, item.policy)?.grade === '待确定').length * 2 >= matches.length;
     const pendingNote = pendingMany ? '<p class="match-partial">部分条件需对照原文确认，已列在每项政策的“申报前请确认”里。</p>' : '';
-    const noticeMarkup = inlineCompany ? companyInlineEdit(task, 'result') : [notFoundNotice(task), complianceNotice(task), regionHint || partial, pendingNote].filter(Boolean).join('');
+    // 只有政策方向时：顶部说一句（12-02 定），列表下面给“扩大地区范围”，找省内其他城市正在申报的政策（12-02 定）。
+    const directionOnly = !openCount ? '<p class="match-partial">目前没有正在申报的政策，以下政策长期有效，可提前准备。</p>' : '';
+    const noticeMarkup = inlineCompany ? companyInlineEdit(task, 'result') : [directionOnly, notFoundNotice(task), complianceNotice(task), regionHint || partial, pendingNote].filter(Boolean).join('');
     // 12-02 设计稿（figma-1201/06）：结果最上面一句引导语，然后是筛选行和一列政策卡。
     // 引导语就是 #match-result-heading（匹配完成后焦点落在这里）；正在申报有几项只读给读屏（sr-only），页面上按设计稿只显示这一句。
-    const lead = `已匹配到${matches.length}项惠企政策，可根据您的需求进行选择。详细信息如下：<span class="sr-only">${openCount ? `其中 ${openCount} 项正在申报。` : '目前没有正在申报的政策，以下政策长期有效，可提前准备。'}</span>`;
-    const card = `<div class="intake-card match-result${onlyOpen ? ' only-open' : ''}"><p id="match-result-heading" class="match-result-heading fg-result-lead" tabindex="-1">${lead}</p>${noticeMarkup}${resultBar(matches)}<div class="match-policy-grid">${cards}</div>${diagnosisCard(task)}${feedbackMarkup('match_result')}</div>`;
+    const lead = `已匹配到${matches.length}项惠企政策，可根据您的需求进行选择。详细信息如下：${openCount ? `<span class="sr-only">其中 ${openCount} 项正在申报。</span>` : ''}`;
+    const card = `<div class="intake-card match-result${onlyOpen ? ' only-open' : ''}"><p id="match-result-heading" class="match-result-heading fg-result-lead" tabindex="-1">${lead}</p>${noticeMarkup}${resultBar(matches)}<div class="match-policy-grid">${cards}</div>${openCount ? '' : directionRelax(task)}${diagnosisCard(task)}${feedbackMarkup('match_result')}</div>`;
     // 按政策追问并进结果卡片底部，一次只回一张卡片。引导语在卡片里（带 id），气泡自己的文字留空。
-    return assistantBubble('', card + followupBubble(task, openCount, matches.map(item => item.policy), true), 'match', true);
+    // 只有政策方向且点了“扩大地区范围”：第二轮另起一个气泡，推省内其他城市的政策。
+    return assistantBubble('', card + followupBubble(task, openCount, matches.map(item => item.policy), true), 'match', true) + (openCount ? '' : noHitRelaxed(task, 'match'));
   }
 
   /* 按政策追问（手册第 2 节）：匹配到政策后，政策用得上哪项就追问哪项；
@@ -2224,6 +2235,14 @@
     if (here) window.PolicyUI.refresh(); else window.PolicyUI.navigate('task', { task: task.id, work: 'match' });
   }
   const askConfirm = task => showIntakeStage(task, 'confirm');
+  // 切换企业卡点“是”：给另一家企业新开任务，先出企业信息确认卡（12-02 定）。查不到企业返回 false，不建任务。
+  function startCompany(name) {
+    if (!name || companyMissing(name)) return false;
+    const task = S().createTask({ title: `${name} · 政策申报`, request: `为${name}查找适用政策并准备申报材料。`, company: { name, ...apiProfile(name) }, intake: { stage: 'fields', answers: {}, files: [] } });
+    if (!task) return null;
+    askConfirm(task);
+    return task;
+  }
   function startMatch(task) {
     const saved = setIntake(task, { stage: 'ready' });
     if (!saved) { window.PolicyUI.toast('资料未能保存，请重试。'); return; }
@@ -2411,7 +2430,8 @@
       setNoHitView(task.id, { [key]: next });
       target.parentElement.querySelectorAll('.nohit-chip').forEach(chip => chip.setAttribute('aria-pressed', String(chip === target && Boolean(next))));
       const current = noHitView(task.id);
-      target.closest('.match-nohit').querySelector('[data-action="nohit-confirm"]').disabled = !(current.industry || current.region);
+      const confirmButton = target.closest('.direction-relax, .match-nohit')?.querySelector('[data-action="nohit-confirm"]');
+      if (confirmButton) confirmButton.disabled = !(current.industry || current.region);
       return true;
     }
     if (action === 'nohit-confirm') {
@@ -2951,5 +2971,5 @@
     };
   }
   window.PolicyRulesDebug = Object.freeze({ matchDebug, WEIGHTS, bureauOf, gateOf, judgeDemand, footerCopy });
-  window.PolicyMatch = Object.freeze({ policyScore, statusOf, daysLeft, windowText, confOf, pickTranscript, policyCheckLead, guideSteps, userBubble, expiredNotice, pickComposer, prepOpen, policyFirstMarkup, policyCheckMarkup, policyCheckNote, guidanceCheckMarkup, resetPick, stepInfo, apiProfile, portraitRows, PORTRAIT_LABELS, companyNotFound, resetGuest, noTemplateNotice, quickIntakeMarkup, assemblyPicker, refreshMaterialReview, forgetUpload, closeDrawer, handleClick, intakeActive, intakeMarkup, matchChatMarkup, matchPending, openCount, composerAttach, questions, understanding, beginPortrait, portraitLoading, portraitEditing, portraitEditor, scoreText, scoreLine, openMaterialReview, reviewMaterial, materialAdvice, maskedHtml, companyRows, policyMetrics, finishHomeIntake, asking, askPanel, handleAskSubmit, uploadTurn, uploadPanel, uploadContext, bulkUpload, rememberUpload, adoptUploads, uploadsMarkup, isSourceBlocked, markSourceBlocked, clearSourceBlocked, forgetBlockedSources, interpretMarkup, interpretPicking, guestMarkup, guestAsk, finishGuest, applicationIntro, applicationNote, guidanceMarkup, guidanceDetail, policyDetail, versionReview });
+  window.PolicyMatch = Object.freeze({ startCompany, policyScore, statusOf, daysLeft, windowText, confOf, pickTranscript, policyCheckLead, guideSteps, userBubble, expiredNotice, pickComposer, prepOpen, policyFirstMarkup, policyCheckMarkup, policyCheckNote, guidanceCheckMarkup, resetPick, stepInfo, apiProfile, portraitRows, PORTRAIT_LABELS, companyNotFound, resetGuest, noTemplateNotice, quickIntakeMarkup, assemblyPicker, refreshMaterialReview, forgetUpload, closeDrawer, handleClick, intakeActive, intakeMarkup, matchChatMarkup, matchPending, openCount, composerAttach, questions, understanding, beginPortrait, portraitLoading, portraitEditing, portraitEditor, scoreText, scoreLine, openMaterialReview, reviewMaterial, materialAdvice, maskedHtml, companyRows, policyMetrics, finishHomeIntake, asking, askPanel, handleAskSubmit, uploadTurn, uploadPanel, uploadContext, bulkUpload, rememberUpload, adoptUploads, uploadsMarkup, isSourceBlocked, markSourceBlocked, clearSourceBlocked, forgetBlockedSources, interpretMarkup, interpretPicking, guestMarkup, guestAsk, finishGuest, applicationIntro, applicationNote, guidanceMarkup, guidanceDetail, policyDetail, versionReview });
 })();
