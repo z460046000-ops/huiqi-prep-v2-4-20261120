@@ -360,3 +360,7 @@ body::before { content:""; display:block; position:fixed; inset:0; z-index:-1; p
 
 /* 申报前请确认：一句说明 */
 .diag-block .diag-hint{margin:-4px 0 8px;font-size:12px;color:#8a95a5;line-height:1.5}
+
+/* 切换企业卡：两个按钮（12-02 定） */
+.chat-switch-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.chat-switch-actions .button{white-space:nowrap}

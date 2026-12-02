@@ -374,7 +374,9 @@
       const body = isUser
         ? `<p class="chat-message chat-user"><span class="chat-user-chip"><img src="assets/figma/shell/chip-match.svg" alt="" width="16" height="16"><span>${E(author.subject)}</span></span><span class="chat-user-text">${E(message.text)}</span></p>`
         : `<p class="chat-message chat-${message.role}${context ? ' chat-context' : ''}">${E(message.text)}</p>`;
-      return `<div class="chat-message-row ${isUser ? 'is-user' : 'is-assistant'}">${avatar}<div class="chat-message-body"><span class="chat-message-name">${isUser ? '企业负责人' : E(author.name)}</span>${body}</div></div>`;
+      const switchActions = message.kind === 'switch' && !message.resolved
+        ? `<div class="chat-switch-actions"><button type="button" class="button button-primary" data-action="chat-switch-yes" data-task="${E(task.id)}" data-msg="${E(message.id)}">是，看「${E(message.company)}」</button><button type="button" class="button button-secondary" data-action="chat-switch-no" data-task="${E(task.id)}" data-msg="${E(message.id)}">不是，继续问「${E(task.company.name)}」</button></div>` : '';
+      return `<div class="chat-message-row ${isUser ? 'is-user' : 'is-assistant'}">${avatar}<div class="chat-message-body"><span class="chat-message-name">${isUser ? '企业负责人' : E(author.name)}</span>${body}${isUser ? '' : switchActions}</div></div>`;
     };
     // 被拦截的消息按发送位置插回对话：气泡换成拦截样式，下方给“编辑重发”。
     const blockedThread = [...messages];
@@ -483,6 +485,13 @@
     return true;
   }
 
+  // 对话里提到另一家企业：先弹“切换企业”卡确认，不直接按当前企业回答（12-02 定）。
+  const LEAD_WORDS = /^(?:请问|帮我|帮忙|麻烦|看看|看一下|查查|查一下|问问|问一下|我想问|想问|那|还有|换成|如果是|那么)+/;
+  function otherCompany(task, text) {
+    const m = text.match(/[\u4e00-\u9fa5A-Za-z0-9（）()]{2,40}?(?:股份有限公司|有限责任公司|有限公司|集团)/);
+    const name = m ? m[0].replace(LEAD_WORDS, '') : '';
+    return name.length >= 4 && name !== (task.company?.name || '').trim() ? name : '';
+  }
   function send(taskId, message, requestedWork = 'general', checkScope = false) {
     const task = S().getTask(taskId);
     const workId = validWork(requestedWork);
@@ -491,6 +500,15 @@
     const expertId = experts[workId].id;
     // 内容安全（模拟开关 textBlocked）：消息被拦截，只显示在对话里，不进上下文，也不生成回复（PRD 6.3 第 24 条）。
     const blocked = window.PolicySim?.on('textBlocked');
+    const other = blocked ? '' : otherCompany(task, value);
+    if (other) {
+      const card = { role: 'assistant', kind: 'switch', id: `sw-${Date.now().toString(36)}`, company: other, ask: value, text: `您是要问「${other}」吗？`, workId, expertId };
+      if (!S().updateTask(task.id, { selectedWorkId: workId, messages: [...(task.messages || []), { role: 'user', text: value, workId, expertId }, card] })) { U().toast('对话未能保存，请重试。'); return; }
+      const box = document.querySelector('#adviser-message'); if (box) box.value = '';
+      drafts.delete(keyFor(task.id, workId));
+      U().refresh();
+      return;
+    }
     const saved = blocked || S().updateTask(task.id, { selectedWorkId: workId, messages: [...(task.messages || []), { role: 'user', text: value, workId, expertId }, { role: 'assistant', text: answer(task, value, workId, checkScope), workId, expertId }] });
     if (!saved) { U().toast('对话未能保存，请重试。'); return; }
     if (blocked) {
@@ -518,6 +536,27 @@
     if (event.target.id !== 'adviser-message' || event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     event.target.form?.requestSubmit();
+  });
+  // 切换企业卡：是 = 给那家企业新开任务（当前企业的进度留在最近对话）；不是 = 继续按当前企业回答。
+  document.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target.closest('[data-action="chat-switch-yes"], [data-action="chat-switch-no"]') : null;
+    if (!target) return;
+    const task = S().getTask(target.dataset.task);
+    const card = task?.messages?.find(item => item.id === target.dataset.msg);
+    if (!task || !card) return;
+    const rest = task.messages.map(item => item === card ? { ...item, resolved: true } : item);
+    if (target.dataset.action === 'chat-switch-no') {
+      S().updateTask(task.id, { messages: [...rest, { role: 'assistant', text: answer(task, card.ask, card.workId, true), workId: card.workId, expertId: card.expertId }] });
+      U().refresh();
+      return;
+    }
+    const started = window.PolicyMatch?.startCompany?.(card.company);
+    if (started === false) {
+      S().updateTask(task.id, { messages: [...rest, { role: 'assistant', text: `没有查到「${card.company}」的工商信息，请核对企业全称是否和营业执照一致。`, workId: card.workId, expertId: card.expertId }] });
+      U().refresh();
+      return;
+    }
+    if (started) S().updateTask(task.id, { messages: rest });
   });
   // 编辑重发：原文回到输入框末尾，被拦截的消息从对话里移除。
   document.addEventListener('click', event => {
